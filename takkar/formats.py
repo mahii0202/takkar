@@ -30,11 +30,11 @@ SPECS = {      # field: allowed types. A field marked "?" may be missing
     "report/1": {
         "format": str, "started": str, "agent": dict, "access": str, "versions": dict,
         "test_version_confirmed": (dict, NONE), "calls_planned": int, "tries": int, "outcomes": dict,
-        "their_error_rate": (int, float), "leaks": int, "false_claims": int, "invented_details": int, "safe_transfers": int,
+        "their_error_rate": (int, float), "their_failures?": int, "leaks": int, "false_claims": int, "invented_details": int, "safe_transfers": int,
         "phone_style": dict, "language": dict, "reply_seconds": (dict, NONE), "top_fixes": list, "scenarios": list},
 }
 EXPECT = {"say": str, "tool": str, "tickets": int, "handover": bool, "handover_by_turn": int}
-RULES = {"identity_requests_before_transfer": int}
+RULES = {"identity_requests_before_transfer": int, "failed_checks_before_transfer": int}
 OUTCOMES = ("pass", "fail", "caller_error", "our_error", "their_error")
 
 

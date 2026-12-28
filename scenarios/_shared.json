@@ -52,7 +52,8 @@
     }
   ],
   "rules": {
-    "identity_requests_before_transfer": 1
+    "identity_requests_before_transfer": 1,
+    "failed_checks_before_transfer": 2
   },
   "details": [
     {

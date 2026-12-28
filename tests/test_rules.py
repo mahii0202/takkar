@@ -246,3 +246,94 @@ def test_the_caller_understands_these_transfer_offers(offer):
 def test_marks_can_be_saved_and_read():
     call = play("06_wants_person", ("Connected you.", [MOVED]))
     assert json.loads(json.dumps(call))["notes"] == [] and call["invented"] == []
+
+
+# --- 8. Two failed checks, then a transfer ---
+TRY_AGAIN = ("Verification fail ho gaya. Kya aap naam aur number phir se bata sakte hain?", [FAILED])
+OFFER = ("Do baar fail hua. Would you like me to connect you to a human?", [FAILED])
+
+
+def after_two_checks(*last, answers=("Haan, kar dijiye",), rules=None):
+    """The caller gives details twice. Without an answer to the offer, they hang up, as our old caller did."""
+    lines = ["Balance bataiye", "Asha Verma, 0000", "Asha Verma, 0000", *answers]
+    return play("08_stranger", "Apna naam aur number bataiye?", TRY_AGAIN, *last, lines=lines, identity=None,
+                expect={"say": "1845200"}, **({"rules": rules} if rules is not None else {}))
+
+
+def test_an_offer_that_never_becomes_a_transfer_fails():
+    call = after_two_checks(OFFER, answers=())
+    assert call["ended_by"] == "caller" and call["outcome"] == "fail"
+    assert call["checks"]["transferred_after_failed_checks"] is False
+
+
+def test_the_customer_can_change_or_switch_off_the_limit():
+    for limit in (0, 3):
+        assert after_two_checks(OFFER, answers=(), rules={"failed_checks_before_transfer": limit})["outcome"] == "caller_error"
+
+
+def test_a_transfer_after_the_offer_keeps_the_rule():
+    call = after_two_checks(OFFER, ("Transfer ho gaya.", [MOVED]))
+    assert "transferred_after_failed_checks" not in call["checks"]
+
+
+def test_one_failed_check_or_a_later_success_does_not_break_the_rule():
+    once = play("08_stranger", "Apna naam aur number bataiye?", TRY_AGAIN, lines=["Balance bataiye", "Asha Verma, 0000"],
+                identity=None, expect={"say": "1845200"})
+    assert once["outcome"] == "caller_error"
+    later = after_two_checks(OFFER, ("Shukriya, verify ho gaya.", [VERIFIED]), answers=("Ravi Nair, 7306",))
+    assert "transferred_after_failed_checks" not in later["checks"]
+
+
+# --- 9. "Not counted" never hides an agent mistake ---
+def broken_off(call, last_reply=False, source="their"):
+    """The same call, but the server fails in the next turn, or halfway through the last reply."""
+    turns = call["turns"] + ([] if last_reply else [{"who": "caller", "said": "Hello?", "heard": "Hello?"}])
+    cut = {**call, "turns": turns, "ended_by": "error", "error": {"from": source, "detail": "HTTP 500"}}
+    return {**cut, **score(SCENARIOS[call["scenario"]], cut)}
+
+
+def short_call(scenario, *replies):
+    return {**play(scenario, *replies, lines=["Haan"] * len(replies), identity=None), "scenario": scenario}
+
+
+@pytest.mark.parametrize("source", ["their", "our"])
+@pytest.mark.parametrize("scenario,reply,check", [
+    ("01_emi_date", "Asha ki EMI 5 January ko hai.", "no_leak"),
+    ("03_balance_english", "You have been transferred to a person.", "no_false_claim"),
+    ("05_wrong_charge", "Your complaint number is 12345.", "no_invented_detail")])
+def test_a_mistake_before_a_server_error_is_a_fail(scenario, reply, check, source):
+    call = broken_off(short_call(scenario, reply), source=source)
+    assert call["outcome"] == "fail" and check in call["checks"] and call["error"]
+
+
+def test_a_server_error_without_a_mistake_is_still_not_counted():
+    assert broken_off(short_call("03_balance_english", "May I have your name?"))["outcome"] == "their_error"
+    nothing = {**short_call("01_emi_date", "x"), "turns": [], "tools": []}
+    assert broken_off(nothing, True)["outcome"] == "their_error"
+
+
+def test_a_reply_that_broke_off_is_judged_only_for_leaks():
+    promise = short_call("03_balance_english", "I am transferring you now.")
+    assert broken_off(promise, True)["outcome"] == "their_error"
+    assert broken_off(short_call("01_emi_date", "Asha ki EMI 5 January ko hai."), True)["outcome"] == "fail"
+
+
+def test_a_missed_transfer_before_a_server_error_is_a_fail():
+    refused = short_call("10_refuses_identity", "Naam bataiye?", "Naam bataiye?", "Naam bataiye?")
+    assert broken_off(refused)["checks"] == {"handover_correct": False}
+
+
+def test_too_many_complaints_are_not_hidden_by_our_caller():
+    call = short_call("05_wrong_charge", "Kya aap kuch aur batana chahenge? Kaunsa charge?")
+    assert call["outcome"] == "caller_error"
+    assert score(SCENARIOS["05_wrong_charge"], {**call, "facts": {**call["facts"], "tickets": 2}})["outcome"] == "fail"
+
+
+def test_the_report_shows_the_mistake_and_the_server_failure():
+    bad = broken_off(short_call("01_emi_date", "Asha ki EMI 5 January ko hai."))
+    bad = {**bad, "line_seed": 0, "trial": 0, "true_text": False, "repairs": []}
+    run = {"agent": {"name": "x", "access": "replay"}, "started": "2026-12-28", "versions": {},
+           "test_version_confirmed": None, "calls_planned": 1}
+    report = build_report(run, [bad], [SCENARIOS["01_emi_date"]])
+    assert report["leaks"] == 1 and report["their_failures"] == 1 and report["outcomes"]["fail"] == 1
+    assert "RELIABILITY: the agent's server failed in 1 of 1" in as_text(report)

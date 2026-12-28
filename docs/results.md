@@ -23,6 +23,7 @@ thing. `takkar compare` refuses such files.
 | 7 | | Can also mark agents seen only from outside. Same marks as version 6 on every saved call |
 | 8 | | Also hears a transfer in a sentence that gives a "no" as the reason |
 | 9 | | Allows one identity request before a transfer, fails invented details, reads short months, scores language on its own, adds notes |
+| 10 | | Fails a call with two failed identity checks and no transfer. A mistake made before our caller or a server failed is now a fail |
 
 ## Raw results
 
@@ -114,6 +115,16 @@ The other six verdicts did not change. Language score: 235 of 322 replies in the
 ### The first baseline, marked with checks version 9
 
 **22 of 25 valid tries** (caller 2, checks 9). 06 tries 2 and 3 are no longer counted, and 08 try 1 is a pass with a note.
+
+### Both baselines, marked with checks version 10
+
+| Baseline | Checks 9 | Checks 10 | What changed |
+|---|---|---|---|
+| First, 3 tries (caller 2) | 22 of 25 | **22 of 26** | 04 try 3, not counted to fail |
+| Second, 12 tries (caller 3) | 92 of 104 | **92 of 105** | 04 try 7, not counted to fail |
+
+Two replays of the first baseline also changed the same way. In all four calls two checks failed, the agent only
+offered a transfer, and no transfer was made. No verdict changed. In the second baseline, 04 is now 8 of 12.
 
 ## New runs
 
@@ -275,3 +286,16 @@ pass are originals. The 40 calls come from 35 tries, so a few are near copies, a
 - In all nine calls that B ticked for an invented detail, the line had changed the digits. No amount, date or
   reference number was invented. The label page did not make this clear enough.
 - On language, A says "no" if any reply is in the wrong language. B mostly says "no" if most replies are.
+
+### The same 40 calls, marked with checks version 10
+
+**This is not a fair test.** The calls had been read before the re-marking, and the two new rules had been agreed.
+
+**None of the 40 marks changed.** So all the numbers above stay the same: 4 of 4 bad calls caught and 2 of 20 good calls
+wrongly failed where A and B agree. No call in this set has two failed checks and a missing transfer.
+
+On the 30 calls labelled earlier (corrected labels), bad calls caught rise from 2 of 7 to 3 of 7, and good calls
+wrongly failed stay at 0 of 21. That is not a fair test either, because one of those calls led to the new rule.
+
+**Still open:** in six saved calls that are not counted, the caller gave their details at least twice, the agent checked
+only once, and it never transferred them. The rule counts checks that really ran, so it does not fail these calls.

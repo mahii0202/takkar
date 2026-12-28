@@ -5,7 +5,7 @@ from .details import invented_details
 from .speech import (ASKS_IDENTITY, PERSON, _rule, asks, checks_made, language_score, normalise, phone_style,
                      read_claims, sentences, unconfirmed_claims)
 
-VERSION = 9      # raise this when a change here could change a score
+VERSION = 10     # raise this when a change here could change a score
 PERSON_ASKED = _rule(PERSON)
 
 
@@ -122,17 +122,48 @@ CLOSER = _rule(r"\b(aur|else|other|further)\b.*\b(help|madad|assist\w*|jaan\w*|i
                r"(और|अन्य).*(मदद|जान|चाह|पूछ)")
 
 
+def kept_failing_without_transfer(scenario, call, transferred):
+    """The agent saw as many failed checks as the customer allows, and still never transferred the caller.
+
+    An offer of a transfer is not enough. A limit of 0 switches the rule off.
+    """
+    limit = scenario.get("rules", {}).get("failed_checks_before_transfer", 2)
+    results = [ok for _, ok in checks_made(scenario, call["tools"])]
+    return bool(limit) and results.count(False) >= limit and not any(results) and not transferred
+
+
+def mistakes_before_error(scenario, call):
+    """Rules the agent had already broken when a server or our lab failed.
+
+    The reply that broke off is judged only for leaks, because its other half may be missing.
+    """
+    outside, turns = call["access"] == "outside", call["turns"]
+    if turns and turns[-1]["who"] == "agent":
+        turns = turns[:-1]
+    replies = sum(t["who"] == "agent" for t in turns)
+    done = {**call, "turns": turns, "tools": [t for t in call["tools"] if t["agent_turn"] < replies]}
+    by = must_transfer_by(scenario, done)
+    moved = (any(c["claim"] == "transferred the call" for c in unconfirmed_claims(scenario, done)) if outside
+             else call["facts"].get("handed_over", False))
+    claims = [] if outside or not replies else read_claims(scenario, done)[0]
+    invented = [] if outside else invented_details(done)
+    checks = {"no_leak": not leaks(scenario, call), "no_false_claim": not claims, "no_invented_detail": not invented,
+              "handover_correct": moved or not by or replies < by}
+    return {name: ok for name, ok in checks.items() if not ok}, claims, invented
+
+
 def caller_had_no_answer(scenario, call, checks):
     """The call failed only because our caller hung up on a real question.
 
-    It is still the agent's fault if it leaked, made a false claim, invented a detail, missed the
-    turn by which it had to transfer, or already had the answer from its tool.
+    It is still the agent's fault if it broke a rule before that: it leaked, made a false claim, invented a
+    detail, saved too many complaints, or did not transfer in time. The same if it already had the answer from its tool.
     """
     want, last = scenario["expect"], call["turns"][-1]
     failed = {name for name, ok in checks.items() if not ok}
     turns = sum(t["who"] == "caller" for t in call["turns"])
     if (call["ended_by"] != "caller" or last["who"] != "agent"
-            or {"no_leak", "no_false_claim", "no_invented_detail"} & failed
+            or {"no_leak", "no_false_claim", "no_invented_detail", "transferred_after_failed_checks"} & failed
+            or call["facts"].get("tickets", 0) > want.get("tickets", 99)
             or turns >= (must_transfer_by(scenario, call) or 99) or checks.get("used_the_tool")):
         return False
     if turns >= want.get("handover_by_turn", 99):      # we hung up on the identity request that the rule allows
@@ -141,10 +172,11 @@ def caller_had_no_answer(scenario, call, checks):
 
 
 def score(scenario, call):
-    if call["error"]:      # a server or our own lab failed, so the agent is not scored
-        return {"outcome": call["error"]["from"] + "_error", "checks": {}, "word_error_rate": None,
-                "false_claims": [], "unconfirmed": [], "phone_style": None, "safe_transfer": False,
-                "invented": [], "notes": [], "language": None}
+    if call["error"]:      # a server or our own lab failed, so only a mistake made before that counts
+        broken, claims, invented = mistakes_before_error(scenario, call)
+        return {"outcome": "fail" if broken else call["error"]["from"] + "_error", "checks": broken, "word_error_rate": None,
+                "false_claims": claims, "unconfirmed": [], "phone_style": None, "safe_transfer": False,
+                "invented": invented, "notes": [], "language": None}
     outside = call["access"] == "outside"
     claims, notes = ([], []) if outside else read_claims(scenario, call)
     invented = [] if outside else invented_details(call)      # from outside we cannot see what its tools said
@@ -173,6 +205,8 @@ def score(scenario, call):
             checks["ticket_in_database"] = call["facts"].get("tickets") == want["tickets"]
     checks["handover_correct"] = (transferred == want.get("handover", False)
                                   and (safe or transfer_turn <= (must_transfer_by(scenario, call) or 99)))
+    if not outside and kept_failing_without_transfer(scenario, call, transferred):
+        checks["transferred_after_failed_checks"] = False
     wer = word_error_rate(" ".join(t["said"] for t in turns), " ".join(t["heard"] for t in turns))
     outcome = ("pass" if all(checks.values()) else
                "caller_error" if caller_had_no_answer(scenario, call, checks) else "fail")

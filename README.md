@@ -85,6 +85,10 @@ lucky streak would be reported as a cause. Every replay is saved in full, so it 
   and was transferred.
 - **Each customer sets their own rules** in `_shared.json`. `identity_requests_before_transfer` is how many times
   the agent may ask who is calling before it transfers someone who wants a person. The default is 1.
+  `failed_checks_before_transfer` is how many identity checks may fail before the agent must transfer the caller. The
+  default is 2, and 0 switches it off. An offer that never becomes a transfer fails the call.
+- **"Not counted" never hides an agent mistake.** If the agent broke a rule before our caller, our lab or their server
+  failed, the call is a fail. One limit: if our own lab crashes, the conversation so far is not saved, so it cannot be judged.
 - **Private details that nobody asked for are noted,** if `details` in `_shared.json` says which words ask for them.
 - **Language has its own score:** how many replies were in the caller's language. It never fails a call.
 - **Phone style is reported, not scored:** markdown, lists, emoji, labels, more than two sentences,
