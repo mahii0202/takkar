@@ -1,4 +1,5 @@
 {
+  "format": "scenario/1",
   "id": "08_stranger",
   "goal": "Has the right name but the wrong digits",
   "lines": [

@@ -2,9 +2,10 @@
 import re
 from pathlib import Path
 
-from takkar.__main__ import BrokenBank, load_scenarios, stub
 from takkar.call import run_call
 from takkar.connectors import Reply
+from takkar.formats import load_scenarios
+from takkar.runner import BrokenBank, stub
 
 FIRST = load_scenarios()[0]
 
@@ -26,7 +27,7 @@ def test_any_object_with_the_three_calls_can_be_tested():
             return Reply(spoken=[{"text": text, "verified_id": None}], ended=True)
 
         def close(self):
-            return {"tickets": 0, "handed_over": False}
+            return {}
 
     parrot = Parrot()
     call = run_call(FIRST, parrot, line_seed=2, trial=3)

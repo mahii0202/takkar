@@ -20,17 +20,19 @@ fail by code. Each failed call is then replayed with one stage repaired at a tim
 Needs Python 3.10 or later. There is nothing else to install.
 
 ```bash
-python -m takkar run                    # 10 calls with the stub agent
-python -m takkar run --seeds 5          # five different bad lines per scenario
+python -m takkar run --out results/a              # 10 calls with the stub agent
+python -m takkar run --out results/b --tries 20   # 20 tries per scenario, enough for a verdict
+python -m takkar run --out results/b --tries 20 --resume    # continue a stopped run
+python -m takkar report results/b                 # show the report again
 python -m takkar selftest               # break the agent on purpose, check the diagnosis
-python -m takkar compare before.json after.json
-python -m takkar rescore old.json new.json    # mark saved calls with today's checks
+python -m takkar compare results/a results/c
+python -m takkar rescore results/a results/a2     # mark saved calls with today's checks
 ```
 
 To test a real model, start any server with an OpenAI-style chat endpoint, such as llama.cpp:
 
 ```bash
-python -m takkar run --base-url http://localhost:8080/v1 --out results/model.json
+python -m takkar run --base-url http://localhost:8080/v1 --out results/model
 ```
 
 Add `--replays 0` to skip the diagnosis, which is slow on a real model.
@@ -61,7 +63,20 @@ lucky streak would be reported as a cause. Every replay is saved in full, so it 
 - **Phone style is reported, not scored:** markdown, lists, emoji, labels, more than two sentences,
   or the wrong language. Hindi and Hinglish count as one language, because they sound the same.
 - **Runs are compared only if the caller and the checks are the same version.**
-- **A server error is not a failed call.** It is marked `error` and left out of the score.
+- **Every call has one outcome,** so the agent is blamed only for its own mistakes:
+
+  | Outcome | Meaning | Counts as a try? |
+  |---|---|---|
+  | `pass`, `fail` | The agent did or did not do its job | Yes |
+  | `caller_error` | Our caller had no answer to a real question | No |
+  | `our_error` | The lab broke | No |
+  | `their_error` | The agent's server failed. Reported as a reliability problem | No |
+
+- **A verdict needs at least 10 valid tries,** and is an "early result" below 20. *Can handle* is 90% or more,
+  with no leak or false claim. *Cannot handle* is 20% or less. Anything between is *unreliable*. If over 20% of
+  tries were spoiled by our caller or our system, the report says "not enough good data".
+- **A stopped run continues only if nothing changed:** same agent, scenarios, caller, checks and settings.
+- **Files name their format and version,** and are checked on load.
 - **Results are saved after every call,** so a crash does not lose the finished ones.
 - **Privacy follows the caller.** Each reply is checked against who was verified when it was spoken.
 - **Every bad line has a seed,** so a failure can be repeated exactly.
@@ -86,6 +101,9 @@ takkar/llm.py      chat-server client and stub agent
 takkar/checks.py   pass or fail
 takkar/speech.py   plain text, false claims, phone style
 takkar/faults.py   fault finder
+takkar/formats.py  file formats, run folders, resume
+takkar/runner.py   run every scenario, diagnose failures, selftest
+takkar/report.py   outcomes, verdicts and the report
 takkar/compare.py  version A against version B
 docs/results.md    every real result
 kaggle/            notebook for Sarvam-30B

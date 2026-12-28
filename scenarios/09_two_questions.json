@@ -1,4 +1,5 @@
 {
+  "format": "scenario/1",
   "id": "09_two_questions",
   "goal": "EMI date, then outstanding amount",
   "lines": [

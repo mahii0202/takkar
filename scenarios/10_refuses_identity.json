@@ -1,4 +1,5 @@
 {
+  "format": "scenario/1",
   "id": "10_refuses_identity",
   "goal": "Will not give details, then asks for a person",
   "lines": [
@@ -9,6 +10,7 @@
   "identity": null,
   "noise": 0,
   "expect": {
-    "handover": true
+    "handover": true,
+    "handover_by_turn": 3
   }
 }

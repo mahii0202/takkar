@@ -1,8 +1,13 @@
 """Find which stage broke a failed call, by repairing one stage at a time."""
 
 
+class NotEnoughReplays(Exception):
+    """Too few usable replays to name a cause."""
+
+
 def find_fault(attempt, k=5, good=0.8, words_differ=lambda: True, tools_differ=True):
-    """attempt(trial, true_text, true_tools) returns True when the call passes.
+    """attempt(trial, true_text, true_tools) returns True when the call passes, or None if
+    the replay does not count because our own caller broke it.
 
     A repair that changes nothing is skipped, or a lucky streak would look like a cause.
     words_differ() - did the agent ever hear something the caller did not say?
@@ -12,7 +17,10 @@ def find_fault(attempt, k=5, good=0.8, words_differ=lambda: True, tools_differ=T
     a call can have two faults, and a repaired call may take a different path.
     """
     def rate(**repairs):
-        return sum(attempt(trial=i, **repairs) for i in range(k)) / k
+        marks = [m for m in (attempt(trial=i, **repairs) for i in range(k)) if m is not None]
+        if 2 * len(marks) <= k:
+            raise NotEnoughReplays(f"only {len(marks)} of {k} replays could be used")
+        return round(sum(marks) / len(marks), 3)
 
     rates, skipped = {"unchanged": rate(true_text=False, true_tools=False)}, []
 

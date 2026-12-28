@@ -18,6 +18,7 @@ thing. `takkar compare` refuses such files.
 | 2 | Also repeats details when offered another try, and confirms a complaint when asked | Also false claims, Hindi digits and months, special spaces |
 | 3 | Also gives details of a wrong charge, understands more retry offers, accepts a transfer after two tries | Also dates without a year in the leak check |
 | 4 | | Also counts failed checks in claims, accepts a transfer after a bad line spoiled the details twice |
+| 5 | | Also separates our caller's faults from the agent's |
 
 ## Raw results
 
@@ -78,6 +79,12 @@ in the server log, which fit the replies in only one way.
 **21 of 30** (caller 2, checks 4), up from 20 raw. 0 data leaks, 4 calls with a false claim. One mark
 changed: call 02, seed 2, is now a pass, because the line spoiled the caller's digits twice and the agent
 transferred them, as its instructions say. It is counted as a **safe transfer**, so the bad line stays visible.
+
+### The same baseline, marked with checks version 5
+
+**21 of 27 valid tries** (caller 2, checks 5). Three tries are no longer counted, because our caller had no
+answer to a real question: call 04 seeds 0 and 2, and call 05 seed 1. The six failures left are calls 06, 08 and
+10, twice each. With 3 tries per scenario, every verdict is "not enough data" or "not enough good data".
 
 ## New runs
 

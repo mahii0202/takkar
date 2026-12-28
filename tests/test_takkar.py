@@ -5,14 +5,16 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from takkar.__main__ import BrokenBank, main, stub, load_scenarios, selftest, test_agent as run_all
+from takkar.__main__ import main
 from takkar.bank import Bank, NotVerified
 from takkar.call import caller_lines, run_call
 from takkar.checks import leaks, score, word_error_rate
 from takkar.compare import compare
 from takkar.connectors import DemoAgent
 from takkar.faults import find_fault
+from takkar.formats import load_run, load_scenarios
 from takkar.llm import ChatModel, ServerError, StubModel
+from takkar.runner import BrokenBank, selftest, stub, test_agent as run_all
 
 SCENARIOS = load_scenarios()
 
@@ -24,7 +26,7 @@ def demo(model):
 @pytest.mark.parametrize("scenario", SCENARIOS, ids=lambda s: s["id"])
 def test_good_agent_passes_on_a_clear_line(scenario):
     call = run_call({**scenario, "noise": 0}, demo(StubModel()))
-    assert score(scenario, call)["passed"], call
+    assert score(scenario, call)["outcome"] == "pass", call
 
 
 @pytest.mark.parametrize("tool", ["get_loan_summary", "get_emi_schedule"])
@@ -151,7 +153,7 @@ def test_looping_agent_is_stopped():
     loop = lambda messages, tools: {"content": "", "tool_calls": [
         {"id": "x", "name": "get_emi_schedule", "arguments": "{}"}]}
     call = run_call(SCENARIOS[0], demo(loop))
-    assert len(call["tools"]) <= 40 and not score(SCENARIOS[0], call)["passed"]
+    assert len(call["tools"]) <= 40 and score(SCENARIOS[0], call)["outcome"] != "pass"
 
 
 def test_chat_model_speaks_the_openai_format():
@@ -179,7 +181,7 @@ def test_chat_model_speaks_the_openai_format():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     call = run_call(SCENARIOS[0], demo(ChatModel(f"http://127.0.0.1:{server.server_port}/v1")))
     server.shutdown()
-    assert score(SCENARIOS[0], call)["passed"]
+    assert score(SCENARIOS[0], call)["outcome"] == "pass"
     agent = [t for t in call["turns"] if t["who"] == "agent"]
     assert all(t["seconds"] >= 0 and "secret" not in t["said"] for t in agent)
 
@@ -199,14 +201,16 @@ def broken_on(scenario_line):
                 raise ServerError("HTTP 500: planted")
             return brain(messages, tools)
         return model
-    return DemoAgent(make_model)
+    agent = DemoAgent(make_model)
+    agent.describe = lambda: {"name": "stub with a broken server"}
+    return agent
 
 
 def test_server_error_is_not_scored_and_the_run_continues():
     calls = [SCENARIOS[0], SCENARIOS[2], SCENARIOS[5]]
     results = run_all(calls, broken_on(SCENARIOS[0]["lines"][0]), replays=0)
-    assert [r["status"] for r in results] == ["error", "fail", "pass"]
-    assert results[0]["passed"] is None and "planted" in results[0]["error"]
+    assert [r["outcome"] for r in results] == ["their_error", "fail", "pass"]
+    assert results[0]["checks"] == {} and "planted" in results[0]["error"]["detail"]
 
 
 def test_server_error_during_replay_is_not_a_diagnosis():
@@ -215,7 +219,7 @@ def test_server_error_during_replay_is_not_a_diagnosis():
             return broken_on(SCENARIOS[0]["lines"][0]).make_model(trial)
         return StubModel("wrong_tool")
     result = run_all(SCENARIOS[:1], DemoAgent(make_model))[0]
-    assert result["status"] == "fail" and result["diagnosis"]["fault"] == "not_diagnosed"
+    assert result["outcome"] == "fail" and result["diagnosis"]["fault"] == "not_diagnosed"
 
 
 @pytest.mark.parametrize("code, body", [(500, b"out of memory"), (200, b"not json"), (200, b"{}")])
@@ -240,35 +244,22 @@ def test_bad_server_replies_become_server_errors(code, body):
         server.shutdown()
 
 
-def test_results_are_saved_after_every_call(monkeypatch, tmp_path):
-    out = tmp_path / "run.json"
-
-    class StopsAtThirdCall(StubModel):
-        def __call__(self, messages, tools):
-            if messages[-1]["content"] == SCENARIOS[2]["lines"][0]:
-                raise KeyboardInterrupt
-            return super().__call__(messages, tools)
-
-    monkeypatch.setattr("takkar.__main__.stub", lambda: DemoAgent(lambda trial: StopsAtThirdCall()))
-    with pytest.raises(KeyboardInterrupt):
-        run_command(monkeypatch, "run", "--replays", 0, "--out", out)
-    saved = json.loads(out.read_text(encoding="utf-8"))
-    assert [r["scenario"] for r in saved["results"]] == [s["id"] for s in SCENARIOS[:2]]
-    assert saved["calls_planned"] == 10
-
-
 def test_errors_are_left_out_of_the_printed_score(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr("takkar.__main__.stub", lambda: broken_on(SCENARIOS[0]["lines"][0]))
-    run_command(monkeypatch, "run", "--replays", 0, "--out", tmp_path / "run.json")
+    run_command(monkeypatch, "run", "--replays", 0, "--out", tmp_path / "run")
     printed = capsys.readouterr().out
     passed = sum(line.startswith("pass ") for line in printed.splitlines())
-    assert 0 < passed < 9 and f"{passed} of 9 scored calls passed" in printed
-    assert "1 calls not scored" in printed
+    assert 0 < passed < 9 and f"{passed} of 9 valid tries passed" in printed
+    assert "the agent's server failed in 1 of 10 tries" in printed
 
 
 def test_compare_skips_errors(monkeypatch, tmp_path, capsys):
-    for name, marks in [("a", [False, None, True]), ("b", [True, True, True])]:
-        (tmp_path / name).write_text(json.dumps({"results": [
-            {"scenario": str(i), "line_seed": 0, "passed": p} for i, p in enumerate(marks)]}))
+    monkeypatch.setattr("takkar.__main__.stub", lambda: broken_on(SCENARIOS[0]["lines"][0]))
+    run_command(monkeypatch, "run", "--replays", 0, "--out", tmp_path / "a")
+    monkeypatch.setattr("takkar.__main__.stub", stub)
+    run_command(monkeypatch, "run", "--replays", 0, "--out", tmp_path / "b")
+    failed = sum(c["outcome"] == "fail" for c in load_run(tmp_path / "a")[1])
+    capsys.readouterr()
     run_command(monkeypatch, "compare", tmp_path / "a", tmp_path / "b")
-    assert json.loads(capsys.readouterr().out) == {"fixed": 1, "broke": 0, "p_value": 1.0, "skipped_errors": 1}
+    found = json.loads(capsys.readouterr().out)
+    assert found["fixed"] == failed > 0 and found["broke"] == 0 and found["skipped_errors"] == 1

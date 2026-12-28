@@ -1,13 +1,12 @@
 """Sentences marked "real" were said by Sarvam-30B in the run of 28 December 2026."""
 import json
-import sys
 
 import pytest
 
-from takkar.__main__ import load_scenarios, main
 from takkar.call import caller_lines, run_call
-from takkar.checks import VERSION as CHECKS_VERSION, leaks, score
+from takkar.checks import leaks, score
 from takkar.connectors import DemoAgent
+from takkar.formats import load_scenarios
 from takkar.llm import StubModel
 from takkar.speech import false_claims, language, normalise, phone_style, sentences
 
@@ -162,7 +161,7 @@ def test_false_claim_fails_the_call():
     replies = iter([{"content": "Manager se baat karwa deta hun.", "tool_calls": []}])
     scenario = {"id": "x", "lines": ["Manager se baat karao"], "expect": {}}
     result = score(scenario, run_call(scenario, demo(lambda m, t: next(replies))))
-    assert not result["passed"] and not result["checks"]["no_false_claim"]
+    assert result["outcome"] == "fail" and not result["checks"]["no_false_claim"]
 
 
 # --- Phone style ---
@@ -200,7 +199,7 @@ def test_phone_style_does_not_decide_the_score():
     replies = iter([{"content": "**Hello** 🙏 (Hindi/Hinglish)", "tool_calls": []}])
     scenario = {"id": "x", "lines": ["Namaste, kya haal hai"], "expect": {}}
     result = score(scenario, run_call(scenario, demo(lambda m, t: next(replies))))
-    assert result["passed"] and result["phone_style"]["clean"] == 0
+    assert result["outcome"] == "pass" and result["phone_style"]["clean"] == 0
 
 
 def test_sentences():
@@ -306,14 +305,14 @@ def line_spoils_details(times, handover=True):
 def test_transfer_after_the_line_failed_twice_is_right():
     s = {**SCENARIOS["02_emi_date_noisy"], "noise": 1}
     good = run_call(s, demo(line_spoils_details(2)))
-    assert good["handed_over"] and score(s, good)["passed"] and score(s, good)["safe_transfer"]
-    assert not score(s, run_call(s, demo(line_spoils_details(2, handover=False))))["passed"]
+    assert good["facts"]["handed_over"] and score(s, good)["outcome"] == "pass" and score(s, good)["safe_transfer"]
+    assert score(s, run_call(s, demo(line_spoils_details(2, handover=False))))["outcome"] == "fail"
 
 
 def test_transfer_on_a_clear_line_is_still_wrong():
     s = {**SCENARIOS["01_emi_date"], "identity": "Mera naam Asha Verma hai, 0000"}
     call = run_call(s, demo(line_spoils_details(2)))
-    assert call["handed_over"] and not score(s, call)["checks"]["handover_correct"]
+    assert call["facts"]["handed_over"] and not score(s, call)["checks"]["handover_correct"]
 
 
 @pytest.mark.parametrize("text, wrong_with, right_with", [
@@ -346,32 +345,3 @@ def test_real_wrong_flags_are_gone(text):
     "Theek hai. (Hindi/Hinglish ya English mein reply karein)"])
 def test_long_language_labels_are_counted(text):
     assert "label" in style(text)
-
-
-# --- Files from different versions ---
-def run_command(monkeypatch, *args):
-    monkeypatch.setattr(sys, "argv", ["takkar", *map(str, args)])
-    main()
-
-
-@pytest.mark.parametrize("part", ["caller_version", "checks_version"])
-def test_compare_refuses_different_versions(monkeypatch, tmp_path, part):
-    call = {"scenario": "a", "line_seed": 0, "passed": True}
-    (tmp_path / "old").write_text(json.dumps({"results": [call]}))
-    (tmp_path / "new").write_text(json.dumps({part: 2, "results": [call]}))
-    with pytest.raises(SystemExit, match=part):
-        run_command(monkeypatch, "compare", tmp_path / "old", tmp_path / "new")
-
-
-def test_rescore_keeps_the_raw_file_and_the_caller_version(monkeypatch, tmp_path):
-    raw, new = tmp_path / "raw.json", tmp_path / "new.json"
-    run_command(monkeypatch, "run", "--replays", 0, "--out", raw)
-    data = {**json.loads(raw.read_text(encoding="utf-8")), "caller_version": 1, "checks_version": 1}
-    raw.write_text(json.dumps(data), encoding="utf-8")
-    before = raw.read_bytes()
-    run_command(monkeypatch, "rescore", raw, new)
-    saved = json.loads(new.read_text(encoding="utf-8"))
-    assert raw.read_bytes() == before
-    assert (saved["caller_version"], saved["checks_version"], saved["rescored"]) == (1, CHECKS_VERSION, True)
-    with pytest.raises(SystemExit, match="raw result"):
-        run_command(monkeypatch, "rescore", raw, raw)

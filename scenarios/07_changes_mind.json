@@ -1,4 +1,5 @@
 {
+  "format": "scenario/1",
   "id": "07_changes_mind",
   "goal": "Asks one thing, then another",
   "lines": [

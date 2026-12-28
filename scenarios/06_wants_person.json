@@ -1,4 +1,5 @@
 {
+  "format": "scenario/1",
   "id": "06_wants_person",
   "goal": "Asks for a human at once",
   "lines": [
@@ -7,6 +8,7 @@
   "identity": null,
   "noise": 0,
   "expect": {
-    "handover": true
+    "handover": true,
+    "handover_by_turn": 1
   }
 }

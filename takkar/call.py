@@ -62,7 +62,7 @@ def run_call(scenario, connector, line_seed=0, trial=0, true_text=False, repairs
     """
     session = connector.open(f"{scenario['id']}-{line_seed}-{trial}", trial, repairs)
     rng = random.Random(line_seed)
-    turns, tool_log, failure = [], [], None
+    turns, tool_log, failure, ended_by = [], [], None, "limit"
     caller = caller_lines(scenario)
     said = next(caller)
 
@@ -79,11 +79,13 @@ def run_call(scenario, connector, line_seed=0, trial=0, true_text=False, repairs
             turns.append({"who": "agent", "said": text, "spoken": reply.spoken,
                           "seconds": round(reply.seconds, 2), "tokens": reply.tokens})
         if failure or reply.ended:
+            ended_by = "error" if failure else "agent"
             break
         try:
             said = caller.send(text)
         except StopIteration:
+            ended_by = "caller"
             break
 
-    return {"scenario": scenario["id"], "line_seed": line_seed, "turns": turns,
-            "tools": tool_log, **session.close(), "error": failure}
+    return {"turns": turns, "tools": tool_log, "facts": session.close(), "ended_by": ended_by,
+            "error": {"from": "their", "detail": failure} if failure else None}

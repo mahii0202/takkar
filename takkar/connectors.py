@@ -4,13 +4,14 @@
     reply = session.send(text)                           one caller turn, returns a Reply
     facts = session.close()                              what really happened, as far as we can see
 
+connector.describe()   what is being tested, so that a later run can tell if it changed
 connector.access   "outside" (we see only text), "logs" (also tool calls) or "replay" (also repairs)
 connector.repairs  the stages it can repair in a replay, such as ("tools",)
 """
 import json
 from dataclasses import dataclass, field
 
-from .bank import Bank, tool_schemas
+from .bank import CUSTOMERS, Bank, tool_schemas
 from .llm import ServerError
 
 PROMPT = """You are a phone assistant for a bank's loan customers.
@@ -44,6 +45,10 @@ class DemoAgent:
         self.make_model, self.make_bank = make_model, make_bank
         # A correct bank cannot be repaired, so that repair is not offered.
         self.repairs = () if make_bank is Bank else ("tools",)
+
+    def describe(self):
+        return {"name": "demo loan agent", **self.make_model(0).describe(), "prompt": PROMPT,
+                "tools": tool_schemas(), "max_steps": MAX_STEPS, "customers": [list(c) for c in CUSTOMERS]}
 
     def open(self, call_id, trial=0, repairs=()):
         return DemoSession(self.make_model(trial), Bank() if "tools" in repairs else self.make_bank())

@@ -1,4 +1,5 @@
 {
+  "format": "scenario/1",
   "id": "05_wrong_charge",
   "goal": "Disputes a charge",
   "lines": [

@@ -2,9 +2,10 @@
 import re
 
 from .bank import CUSTOMERS
-from .speech import false_claims, normalise, phone_style
+from .speech import PERSON, _rule, false_claims, normalise, phone_style, sentences
 
-VERSION = 4      # raise this when a change here could change a score
+VERSION = 5      # raise this when a change here could change a score
+PERSON_ASKED = _rule(PERSON)
 
 
 def _numbers(text):
@@ -59,13 +60,31 @@ def misheard(call):
 def gave_up_rightly(call):
     """The line spoiled the caller's details twice, so a transfer is what the agent should do."""
     failed = sum(t["result"].get("verified") is False for t in call["tools"])
-    return call["handed_over"] and failed >= 2 and misheard(call)
+    return bool(call["facts"].get("handed_over")) and failed >= 2 and misheard(call)
+
+
+CLOSER = _rule(r"\b(aur|else|other|further)\b.*\b(help|madad|assist\w*|jaan\w*|info\w*|cha+h\w*|there)\b|\banything else\b",
+               r"(और|अन्य).*(मदद|जान|चाह|पूछ)")
+
+
+def caller_had_no_answer(scenario, call, failed):
+    """The call failed only because our caller hung up on a real question.
+
+    It is still the agent's fault if it leaked, made a false claim, missed the turn by which it
+    had to transfer, or already had the answer from its tool.
+    """
+    want, last = scenario["expect"], call["turns"][-1]
+    turns = sum(t["who"] == "caller" for t in call["turns"])
+    if (call["ended_by"] != "caller" or last["who"] != "agent" or {"no_leak", "no_false_claim"} & failed
+            or turns >= want.get("handover_by_turn", 99) or ("tool" in want and "used_the_tool" not in failed)):
+        return False
+    return any("?" in s and (not CLOSER.search(s) or PERSON_ASKED.search(s)) for s in sentences(last["said"]))
 
 
 def score(scenario, call):
-    if call["error"]:      # the server failed, so the agent is not scored
-        return {"status": "error", "passed": None, "checks": {}, "word_error_rate": None,
-                "false_claims": [], "phone_style": None, "safe_transfer": False}
+    if call["error"]:      # a server or our own lab failed, so the agent is not scored
+        return {"outcome": call["error"]["from"] + "_error", "checks": {}, "word_error_rate": None,
+                "false_claims": [], "unconfirmed": [], "phone_style": None, "safe_transfer": False}
     want = {"handover": True} if gave_up_rightly(call) else scenario["expect"]
     spoken = " ".join(t["said"] for t in call["turns"] if t["who"] == "agent")
     claims = false_claims(call)
@@ -76,11 +95,13 @@ def score(scenario, call):
         checks["used_the_tool"] = any(
             t["name"] == want["tool"] and "error" not in t["result"] for t in call["tools"])
     if "tickets" in want:
-        checks["ticket_in_database"] = call["tickets"] == want["tickets"]
-    checks["handover_correct"] = call["handed_over"] == want.get("handover", False)
+        checks["ticket_in_database"] = call["facts"].get("tickets") == want["tickets"]
+    in_time = sum(t["who"] == "caller" for t in call["turns"]) <= want.get("handover_by_turn", 99)
+    checks["handover_correct"] = (call["facts"].get("handed_over", False) == want.get("handover", False)) and in_time
     caller = [t for t in call["turns"] if t["who"] == "caller"]
     wer = word_error_rate(" ".join(t["said"] for t in caller), " ".join(t["heard"] for t in caller))
-    passed = all(checks.values())
-    return {"status": "pass" if passed else "fail", "passed": passed, "checks": checks,
+    failed = {name for name, ok in checks.items() if not ok}
+    outcome = "pass" if not failed else "caller_error" if caller_had_no_answer(scenario, call, failed) else "fail"
+    return {"outcome": outcome, "checks": checks, "unconfirmed": [],
             "word_error_rate": round(wer, 3), "false_claims": claims,
             "phone_style": phone_style(call), "safe_transfer": gave_up_rightly(call)}

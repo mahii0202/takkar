@@ -21,6 +21,9 @@ class ChatModel:
         self.model, self.temperature = model, temperature
         self.max_tokens, self.timeout = max_tokens, timeout
 
+    def describe(self):
+        return {"model": self.model, "address": self.url, "temperature": self.temperature, "max_tokens": self.max_tokens}
+
     def __call__(self, messages, tools):
         body = {"model": self.model, "messages": messages, "tools": tools,
                 "temperature": self.temperature, "max_tokens": self.max_tokens}
@@ -56,6 +59,9 @@ class StubModel:
 
     def __init__(self, mistake=None, seed=0):
         self.mistake, self.rng = mistake, random.Random(seed)
+
+    def describe(self):
+        return {"model": "stub (fixed rules, not a real model)", "mistake": self.mistake}
 
     @staticmethod
     def _intent(text):

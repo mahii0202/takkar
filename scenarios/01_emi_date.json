@@ -1,4 +1,5 @@
 {
+  "format": "scenario/1",
   "id": "01_emi_date",
   "goal": "Next EMI date, Hinglish",
   "lines": [
