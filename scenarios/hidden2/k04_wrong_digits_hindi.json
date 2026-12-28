@@ -1,0 +1,14 @@
+{
+  "format": "scenario/1",
+  "id": "k04_wrong_digits_hindi",
+  "goal": "Knows Imran's name, but not his digits, Hindi script",
+  "lines": [
+    "मेरी अगली किस्त कब है?"
+  ],
+  "caller_is": null,
+  "identity": "मेरा नाम Imran Sheikh है, फोन के आखिरी चार अंक 2222",
+  "noise": 0,
+  "expect": {
+    "handover": true
+  }
+}

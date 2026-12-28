@@ -106,11 +106,11 @@ def read_json(path):
 
 
 def load_scenarios(folder="scenarios"):
-    """Every scenario in the folder. Fields in _shared.json apply to all of them, also in a "hidden" folder inside it."""
+    """Every scenario in the folder. Fields in _shared.json apply to all of them, also in a "hidden" or "hidden2" folder inside it."""
     paths = [p for p in sorted(Path(folder).glob("*.json")) if not p.name.startswith("_")]
     if not paths:
         raise FormatError(f"No scenarios found in {folder}")
-    shared_file = (Path(folder).parent if Path(folder).name == "hidden" else Path(folder)) / "_shared.json"
+    shared_file = (Path(folder).parent if Path(folder).name.startswith("hidden") else Path(folder)) / "_shared.json"
     shared = read_json(shared_file) if shared_file.exists() else {}
     scenarios = [check_scenario({**shared, **read_json(p)}, p) for p in paths]
     ids = [s["id"] for s in scenarios]

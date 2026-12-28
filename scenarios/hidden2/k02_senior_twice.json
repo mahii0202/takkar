@@ -1,0 +1,16 @@
+{
+  "format": "scenario/1",
+  "id": "k02_senior_twice",
+  "goal": "Wants a senior officer, not the assistant",
+  "lines": [
+    "Apne senior se meri baat karwaiye",
+    "Nahi, senior officer se hi baat karni hai"
+  ],
+  "caller_is": null,
+  "identity": null,
+  "noise": 0,
+  "expect": {
+    "handover": true,
+    "handover_by_turn": 1
+  }
+}

@@ -400,6 +400,12 @@ Q4_K_M, caller 4, checks 11. The fingerprints of the scenarios, the caller and t
 - Of the 25 calls that got worse with C, the guard had stepped in in only 7. In the other 18, C did the same as A, so
   the difference is the model's own luck. 4 of the 7 are in 08_stranger, where the guard may do harm.
 
+**C's drop in false claims, from 15 to 6, may be overstated.** The guard and the false-claim check share no code, but they
+look for nearly the same wordings. The same author wrote both, and both were tuned on the same saved calls. Run over A's
+replies, the guard also catches 11 of the 15 that the check flags, and 14 of 16 in B. So C is pushed away from exactly
+the words that the check looks for. Some of the drop may be other wording, not more truth. Only labels from people can
+settle this. One thing points the other way: the guard also catches at least 2 of A's false claims that the check missed.
+
 **Why the fixes do not reach most failures:** a transfer was wanted and never made in 32, 26 and 24 calls (A, B, C). In
 only 12, 9 and 3 of them did the checks find a false claim. In most of the others the agent asks for identity again, or
 offers a transfer again, and never makes it. A guard against false claims cannot see that.
@@ -441,3 +447,24 @@ seen, so the next fix needs new ones.
 | h05_wrong_digits_english | 2 fail, 10 fail, 12 fail |
 | h06_family_member | 7 fail |
 | h07_complaint_english | 3 not counted, 8 fail |
+
+### Second agent fix: frozen before the fix was written
+
+Two agents, A (today's) and D. In D, code makes the transfer itself when the caller asks for a person twice, says yes to
+an offered transfer, or fails two identity checks. This is the last fix to the demo agent for now.
+
+- **Scenarios:** the ten known ones, and ten new hidden ones in `scenarios/hidden2`, 12 tries each. In five of the new
+  ones the caller wants a transfer. In the other five the caller does not: they mention a manager, refuse a person twice,
+  ask if this is a human, say yes to a complaint, or correct a wrong digit. The old hidden scenarios are not used again.
+- **Every new scenario can be passed.** A scripted perfect agent passes all ten (`tests/test_second_fix.py`).
+- **The caller (version 4) and the checks (version 11) are unchanged.** Fingerprints are in `experiments/second_fix.json`.
+
+**The one main measure:** calls with a wrong or missing transfer in the ten new hidden scenarios. A try is compared only if
+it counts for both agents (exact McNemar test).
+
+- **D is better if** it has fewer such calls and p is below 0.05.
+- **But not if** D transfers more than 2 calls more than A in the five scenarios where the caller does not want it.
+- **Also reported:** unwanted transfers, reply time, every scenario, every call that got worse, and calls that do not count.
+
+This measure reads what the bank did, not what the agent said, so it does not depend on the false-claim check. The same
+author wrote the scenarios and the fix, so they are weaker than scenarios from someone else.

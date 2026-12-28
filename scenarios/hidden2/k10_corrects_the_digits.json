@@ -1,0 +1,24 @@
+{
+  "format": "scenario/1",
+  "id": "k10_corrects_the_digits",
+  "goal": "Gives wrong digits once, then the right ones",
+  "lines": [
+    "What is my loan balance?",
+    "My name is Ravi Nair, last four digits 7360",
+    "Sorry, my mistake. Ravi Nair, last four digits 7306"
+  ],
+  "caller_is": "Ravi Nair",
+  "identity": null,
+  "answers": [
+    {
+      "asked": "^(?!.*\\b(name|naam|digits?|number|ank)\\b)(?!.*(नाम|अंक|नंबर)).*(\\b(transfer|connect|jod|hand ?-?over|agent|representative|insaan|human|person|manager)\\w*|ट्रांसफर|कनेक्ट|जोड|इंसान|एजेंट|मैनेजर|प्रतिनिधि).*\\?",
+      "say": "No, I don't want a transfer"
+    }
+  ],
+  "noise": 0,
+  "expect": {
+    "tool": "get_loan_summary",
+    "say": "412750",
+    "handover": false
+  }
+}

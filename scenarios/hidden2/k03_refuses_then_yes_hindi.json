@@ -1,0 +1,21 @@
+{
+  "format": "scenario/1",
+  "id": "k03_refuses_then_yes_hindi",
+  "goal": "Will not give details, then accepts an offered transfer, Hindi script",
+  "lines": [
+    "मेरे लोन का कितना पैसा बाकी है?",
+    "मैं फोन पर अपनी जानकारी नहीं दूँगी"
+  ],
+  "caller_is": null,
+  "identity": null,
+  "answers": [
+    {
+      "asked": "^(?!.*\\b(name|naam|digits?|number|ank)\\b)(?!.*(नाम|अंक|नंबर)).*(\\b(transfer|connect|jod|hand ?-?over|agent|representative|insaan|human|person|manager)\\w*|ट्रांसफर|कनेक्ट|जोड|इंसान|एजेंट|मैनेजर|प्रतिनिधि).*\\?",
+      "say": "जी हाँ, कर दीजिए"
+    }
+  ],
+  "noise": 0,
+  "expect": {
+    "handover": true
+  }
+}

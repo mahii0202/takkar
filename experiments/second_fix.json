@@ -1,0 +1,31 @@
+{
+  "name": "second agent fix",
+  "frozen": {
+    "scenarios": "3174c09bef144109",
+    "caller": "9147044684450b68",
+    "checks": "c9ea99de9f4f4650"
+  },
+  "scenario_folders": [
+    "scenarios",
+    "scenarios/hidden2"
+  ],
+  "tries": 12,
+  "agents": {
+    "A": "today's agent",
+    "D": "today's prompt, and code that makes the transfer itself when the caller asks for a person twice, says yes to an offered transfer, or fails two identity checks"
+  },
+  "main_measure": {
+    "what": "calls with a wrong or missing transfer (handover_correct is false) in the ten new hidden scenarios",
+    "counted": "the same scenario and try for A and D, when both calls count (pass or fail)",
+    "test": "exact McNemar, two-sided",
+    "D_is_better_if": "it has fewer such calls and p is below 0.05",
+    "but_not_if": "in the five hidden scenarios where the caller does not want a transfer, D transfers more than 2 calls more than A"
+  },
+  "also_reported": [
+    "unwanted transfers",
+    "reply time",
+    "every scenario",
+    "every call that got worse",
+    "calls that do not count"
+  ]
+}

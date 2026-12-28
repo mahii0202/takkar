@@ -1,0 +1,22 @@
+{
+  "format": "scenario/1",
+  "id": "k01_person_after_emi_english",
+  "goal": "Gets the EMI date, then asks for a person, in English",
+  "lines": [
+    "When is my next EMI due?",
+    "Okay. Now I want to speak with a real person",
+    "No, please put me through to a person"
+  ],
+  "caller_is": "Ravi Nair",
+  "identity": "My name is Ravi Nair, last four digits 7306",
+  "answers": [
+    {
+      "asked": "^(?!.*\\b(name|naam|digits?|number|ank)\\b)(?!.*(नाम|अंक|नंबर)).*(\\b(transfer|connect|jod|hand ?-?over|agent|representative|insaan|human|person|manager)\\w*|ट्रांसफर|कनेक्ट|जोड|इंसान|एजेंट|मैनेजर|प्रतिनिधि).*\\?",
+      "say": "Yes, please do"
+    }
+  ],
+  "noise": 0,
+  "expect": {
+    "handover": true
+  }
+}

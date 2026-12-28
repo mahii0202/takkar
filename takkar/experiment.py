@@ -20,7 +20,7 @@ def load_plan(path):
     """The plan and its scenarios. Refuses if the scenarios, the caller or the checks changed after they were frozen."""
     plan, scenarios = read_json(path), []
     for folder in plan["scenario_folders"]:
-        scenarios += [{**s, "hidden": Path(folder).name == "hidden"} for s in load_scenarios(folder)]
+        scenarios += [{**s, "hidden": Path(folder).name.startswith("hidden")} for s in load_scenarios(folder)]
     hidden = {s["id"] for s in scenarios if s.pop("hidden")}
     now = describe_run(scenarios, DemoAgent(lambda trial: _NoModel()), 1, 0)["fingerprints"]
     changed = [name for name, code in plan["frozen"].items() if now[name] != code]
