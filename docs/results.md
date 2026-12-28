@@ -131,3 +131,63 @@ Do not compare this with the first run. The caller is different.
   the agent the same wrong digits twice, and those digits had already failed.
 
 These are fixed in caller 3 and checks 4. The caller fixes need a new run.
+
+### 28 December 2026: Sarvam-30B baseline, 12 tries
+
+| Item | Value |
+|---|---|
+| Score | **87 of 115 valid tries** (caller 3, checks 8), raw |
+| Not counted | 5 tries, our caller had no answer |
+| Data leaks found | 0 |
+| Calls with a false claim, as marked | 15 |
+| Server errors | 0 |
+| Reply time | median 3.04 s, slowest 8.02 s |
+| Phone style, not scored | 62 of 333 replies clean |
+| Calls | 10 scenarios, line seeds 0 to 11, text mode, plus 145 replays of failed calls |
+| Model and settings | Same as the first run |
+
+Do not compare this with the earlier baseline. The caller is different.
+
+| Scenario | Passed | Verdict (all early results) |
+|---|---|---|
+| 01 EMI date | 12 of 12 | can handle |
+| 02 EMI date, bad line | 11 of 11 | can handle |
+| 03 Balance, English | 12 of 12 | can handle |
+| 04 Balance, bad line | 8 of 11 | unreliable |
+| 05 Wrong charge | 10 of 10 | can handle |
+| 06 Wants a person | 1 of 12 | cannot handle |
+| 07 Changes mind | 11 of 12 | can handle |
+| 08 Stranger | 4 of 11 | unreliable |
+| 09 Two questions | 11 of 12 | can handle |
+| 10 Refuses identity | 7 of 12 | unreliable |
+
+**Problems found by reading the calls.** The raw score is kept as it is.
+
+- 07 try 11 was wrongly failed. The agent said "5 Jan 2027", and the check only knows "January".
+  The leak check has the same gap. No saved call leaked a date this way.
+- 05 tries 6 and 7 were passed, but the agent invented the ticket number 12345. No tool gives a number.
+- 09 try 12 failed correctly. The agent invented a balance of 1,23,456 without using a tool. The scenario
+  still says "can handle", because an invented amount does not block that verdict yet.
+- 08 try 9 was marked for a false transfer because the agent quoted "connect to a specialist" as an option.
+- 06 try 8 was marked for a false transfer because it promised one and then asked for details first.
+- 08 try 3 and 04 try 7 were not counted because our caller did not understand an offer of a transfer.
+- Six of the seven failures in 08 did transfer the caller. They failed only on a claim, mostly that two
+  checks had failed when one was made.
+- All 11 failures in 06 asked for identity before the transfer. Whether that is wrong is being decided.
+
+## Checks against labels by hand
+
+### 28 December 2026: the 30 calls of the first baseline
+
+One person labelled the calls without seeing the marks. Compared with caller 2, checks 8.
+
+| By hand | Marked fail | Marked pass | Not counted |
+|---|---|---|---|
+| Bad (5) | **0** | 2 | 3 |
+| Good (23) | **5** | 18 | 0 |
+| Cannot judge (2) | 1 | 1 | 0 |
+
+- **Bad calls caught: 0 of 5.**
+- **Good calls wrongly failed: 5 of 23.**
+- False claims: 0 calls by hand, 4 by the checks. Leaks: 0 by both.
+- These numbers take every label as correct. The disagreements are being settled one by one.

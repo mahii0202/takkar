@@ -12,7 +12,7 @@ fail by code. Each failed call is then replayed with one stage repaired at a tim
   false-claim check, phone-style report.
 - **Not built yet:** real audio, AI callers, AI judge, dashboard.
 - The default agent is a **stub with fixed rules**. It tests the lab, not a real model.
-- Sarvam-30B has had one first run in text mode. See [docs/results.md](docs/results.md).
+- Sarvam-30B has had a baseline of 120 calls in text mode. See [docs/results.md](docs/results.md).
 - All customers, loans and numbers are invented.
 
 ## Run it
