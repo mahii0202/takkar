@@ -94,6 +94,8 @@ lucky streak would be reported as a cause. Every replay is saved in full, so it 
   stub. Its results have their own caller version and are never added to those of the scripted caller.
 - **`takkar experiment experiments/first_fix.json`** compares three versions of the demo agent on frozen scenarios. It refuses
   to run if the scenarios, the caller or the checks changed. `kaggle/first_fix.ipynb` runs it with the real model.
+- **`experiments/second_fix.json`** compares today's agent with one where code makes the transfer itself
+  (`takkar/auto_transfer.py`). Its one main measure was written down before the fix. `kaggle/second_fix.ipynb` runs it.
 - **"Not counted" never hides an agent mistake.** If the agent broke a rule before our caller, our lab or their server
   failed, the call is a fail. One limit: if our own lab crashes, the conversation so far is not saved, so it cannot be judged.
 - **Private details that nobody asked for are noted,** if `details` in `_shared.json` says which words ask for them.

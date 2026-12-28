@@ -102,10 +102,11 @@ def test_a_server_error_after_a_reply_was_sent_back():
 
 # --- The three agents ---
 def test_only_the_planned_things_differ():
-    a, b, c = (agent.describe() for agent in agents(lambda trial: StubModel()).values())
+    a, b, c, d = (agent.describe() for agent in agents(lambda trial: StubModel()).values())
     assert a == DemoAgent(lambda trial: StubModel()).describe() and a["prompt"] == c["prompt"] == PROMPT
     assert b == {**a, "prompt": PROMPT + TRANSFER_FIRST} and TRANSFER_FIRST.count("\n") == 1
     assert {k: v for k, v in c.items() if k != "guard"} == a and "MOST_TIMES" in c["guard"]
+    assert {k: v for k, v in d.items() if k != "auto_transfer"} == a and "MOST_FAILED" in d["auto_transfer"]
 
 
 def test_the_plan_matches_what_was_frozen():

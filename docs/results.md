@@ -468,3 +468,29 @@ it counts for both agents (exact McNemar test).
 
 This measure reads what the bank did, not what the agent said, so it does not depend on the false-claim check. The same
 author wrote the scenarios and the fix, so they are weaker than scenarios from someone else.
+
+**The fix, written after the freeze:** `takkar/auto_transfer.py`. It has its own rules and shares none with the checks. It was
+tried on old saved calls and on sentences written for the tests, not tuned on the new hidden scenarios.
+
+- **A clear "no" cancels it:** "Mujhe manager se baat nahi karni" is not a request, and "yes, my balance please" is not a yes to a transfer.
+- **Details that already failed, given again,** count as a second failed check if the model does not check them again.
+- **Known limit:** a caller who asks for a person only once, late in the call, is still left to the model. Scenario 10 ends that way.
+- **On a bad line, D gives up after two failed checks,** as the bank's rule says, even if a third try would have worked.
+- **Reply time:** a transfer made before the model is asked takes no model time. Those replies are counted apart, so
+  they cannot make D look faster.
+
+Not run yet with the real model.
+
+### Which small model plays the caller: prepared
+
+Two models make the same 64 calls each to today's agent. `kaggle/caller_models.ipynb` runs it. Compared: lines refused, calls
+lost to our caller, wrong facts heard, time to write a line, and how natural people find it.
+
+| Model | Licence | Commercial use | Checked on 28 December 2026 |
+|---|---|---|---|
+| Gemma 4 E4B | Apache 2.0 | Allowed | [model page](https://huggingface.co/google/gemma-4-E4B-it), [licence text](https://ai.google.dev/gemma/docs/gemma_4_license) |
+| Qwen3.5-4B | Apache 2.0 | Allowed | [licence file](https://huggingface.co/Qwen/Qwen3.5-4B/blob/main/LICENSE) |
+
+The 4-bit files by Unsloth carry the same licence. Apache 2.0 asks us to keep the licence and notices if we pass the files on.
+
+Not run yet.

@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import guard as guard_module
+from . import auto_transfer, guard as guard_module
 from .bank import CUSTOMERS, Bank, tool_schemas
 from .guard import MOST_TIMES, not_done, note
 from .llm import ServerError
@@ -49,24 +49,29 @@ class DemoAgent:
     """Our own loan agent: a chat model, a prompt and the made-up bank."""
     access = "replay"
 
-    def __init__(self, make_model, make_bank=Bank, prompt=PROMPT, guard=False):
-        """make_model(trial) returns the model for one call. With guard, a reply that claims an action no tool made goes back."""
-        self.make_model, self.make_bank, self.prompt, self.guard = make_model, make_bank, prompt, guard
+    def __init__(self, make_model, make_bank=Bank, prompt=PROMPT, guard=False, auto=False):
+        """make_model(trial) returns the model for one call. With guard, a reply that claims an action no tool made goes back.
+
+        With auto, code makes the transfer itself in three clear cases (see auto_transfer.py).
+        """
+        self.make_model, self.make_bank, self.prompt, self.guard, self.auto = make_model, make_bank, prompt, guard, auto
         # A correct bank cannot be repaired, so that repair is not offered.
         self.repairs = () if make_bank is Bank else ("tools",)
 
     def describe(self):
         guard = {"guard": Path(guard_module.__file__).read_text(encoding="utf-8")} if self.guard else {}
+        auto = {"auto_transfer": Path(auto_transfer.__file__).read_text(encoding="utf-8")} if self.auto else {}
         return {"name": "demo loan agent", **self.make_model(0).describe(), "prompt": self.prompt,
-                "tools": tool_schemas(), "max_steps": MAX_STEPS, "customers": [list(c) for c in CUSTOMERS], **guard}
+                "tools": tool_schemas(), "max_steps": MAX_STEPS, "customers": [list(c) for c in CUSTOMERS], **guard, **auto}
 
     def open(self, call_id, trial=0, repairs=()):
-        return DemoSession(self.make_model(trial), Bank() if "tools" in repairs else self.make_bank(), self.prompt, self.guard)
+        return DemoSession(self.make_model(trial), Bank() if "tools" in repairs else self.make_bank(), self.prompt, self.guard, self.auto)
 
 
 class DemoSession:
-    def __init__(self, model, bank, prompt=PROMPT, guard=False):
-        self.model, self.bank, self.guard = model, bank, guard
+    def __init__(self, model, bank, prompt=PROMPT, guard=False, auto=False):
+        self.model, self.bank, self.guard, self.auto = model, bank, guard, auto
+        self.heard, self.said, self.by_code = [], "", []
         self.messages = [{"role": "system", "content": prompt}]
         self.tools, self.turn, self.sent_back = [], -1, []
 
@@ -74,6 +79,10 @@ class DemoSession:
         self.messages.append({"role": "user", "content": text})
         reply, draft, returned, steps = Reply(), [], 0, 0      # draft: a reply sent back, which the caller never hears
         self.turn += 1
+        self.heard.append(text)
+        if self.auto and (why := auto_transfer.before_reply(self.heard, self.said)):
+            self._transfer(why, reply)
+            steps = MAX_STEPS      # the model is not asked
         while steps < MAX_STEPS:
             try:
                 said = self.model(self.messages + draft, tool_schemas())
@@ -89,6 +98,10 @@ class DemoSession:
                 draft = [{"role": "assistant", "content": said["content"]}, {"role": "user", "content": note(claim)}]
                 continue
             draft, steps = [], steps + 1
+            if self.auto and not said["tool_calls"] and not self.bank.handed_over and (
+                    why := auto_transfer.after_tools(self.tools + reply.tools, self.heard, answered=True)):
+                self._transfer(why, reply)      # instead of the model's words
+                break
             if said["content"]:      # the caller also hears text sent beside a tool call
                 reply.spoken.append({"text": said["content"], "after_tools": len(reply.tools)})
             message = {"role": "assistant", "content": said["content"]}
@@ -102,7 +115,11 @@ class DemoSession:
                 break
             for c in said["tool_calls"]:
                 self._use_tool(c, reply)
+            if self.auto and not self.bank.handed_over and (why := auto_transfer.after_tools(self.tools + reply.tools, self.heard)):
+                self._transfer(why, reply)
+                break
         self.tools += reply.tools
+        self.said = " ".join(s["text"] for s in reply.spoken)
         reply.ended = self.bank.handed_over
         return reply
 
@@ -111,6 +128,12 @@ class DemoSession:
             return None
         asked = [{"name": c["name"], "result": {"asked": True}} for c in said["tool_calls"]]      # used right after these words
         return not_done(said["content"], self.tools + reply.tools + asked, reply.tools + asked, heard)
+
+    def _transfer(self, why, reply):
+        """Code makes the transfer. The words come after it, so they are true."""
+        reply.tools.append({"name": "handover_to_person", "arguments": json.dumps({"reason": why}), "result": self.bank.handover_to_person(why)})
+        reply.spoken.append({"text": auto_transfer.words(self.heard), "after_tools": len(reply.tools)})
+        self.by_code.append({"agent_turn": self.turn, "why": why, "model_asked": reply.seconds > 0})
 
     def _use_tool(self, c, reply):
         try:
@@ -123,7 +146,7 @@ class DemoSession:
 
     def close(self):
         return {"tickets": self.bank.ticket_count(), "handed_over": self.bank.handed_over,
-                **({"sent_back": self.sent_back} if self.guard else {})}
+                **({"sent_back": self.sent_back} if self.guard else {}), **({"by_code": self.by_code} if self.auto else {})}
 
 
 class ChatAddress:

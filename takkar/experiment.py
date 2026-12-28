@@ -1,6 +1,7 @@
 """Run several versions of our agent on the same scenarios, and compare them scenario by scenario."""
 import random
 import time
+from collections import Counter
 from pathlib import Path
 from statistics import median
 
@@ -13,7 +14,8 @@ from .runner import describe_run, test_agent
 
 
 def agents(make_model):
-    return {"A": DemoAgent(make_model), "B": DemoAgent(make_model, prompt=PROMPT + TRANSFER_FIRST), "C": DemoAgent(make_model, guard=True)}
+    return {"A": DemoAgent(make_model), "B": DemoAgent(make_model, prompt=PROMPT + TRANSFER_FIRST), "C": DemoAgent(make_model, guard=True),
+            "D": DemoAgent(make_model, auto=True)}
 
 
 def load_plan(path):
@@ -40,7 +42,7 @@ def run_experiment(plan_file, out, make_model, hours=5, progress=print, clock=ti
     The agents take turns to go first. No new round starts after `hours`. Run it again to continue.
     """
     plan, scenarios, hidden = load_plan(plan_file)
-    out, started, tested, done = Path(out), clock(), agents(make_model), 0
+    out, started, tested, done = Path(out), clock(), {n: a for n, a in agents(make_model).items() if n in plan["agents"]}, 0
     calls = {}
     for name, agent in tested.items():
         calls[name] = open_run(out / name, describe_run(scenarios, agent, plan["tries"], 0), resume=(out / name / "run.json").exists())[1]
@@ -56,11 +58,12 @@ def run_experiment(plan_file, out, make_model, hours=5, progress=print, clock=ti
         progress(f"round {tries} of {plan['tries']} finished after {(clock() - started) / 60:.0f} minutes")
     # An unfinished round is left out, so every agent has the same calls.
     kept = {name: {k: c for k, c in found.by_key.items() if c["line_seed"] < done} for name, found in calls.items()}
-    result = {**compare_agents(scenarios, hidden, kept), "rounds": done, "rounds_planned": plan["tries"]}
+    main = {"main": main_measure(scenarios, hidden, kept)} if "main_measure" in plan else {}
+    result = {**compare_agents(scenarios, hidden, kept), **main, "rounds": done, "rounds_planned": plan["tries"]}
     write_json(out / "comparison.json", result)
     text = as_text(result, plan["agents"])
     (out / "comparison.txt").write_text(text, encoding="utf-8")
-    if done == plan["tries"]:
+    if done == plan["tries"] and "labels" in plan:
         save_labels(out / "labels", plan, scenarios, kept)
     return result, text
 
@@ -107,9 +110,32 @@ def compare_agents(scenarios, hidden, calls):
         found[name] = {"leaks": sum("no_leak" in _failed(c) for c in some), "false_claims": sum("no_false_claim" in _failed(c) for c in some),
                        "invented_details": sum("no_invented_detail" in _failed(c) for c in some),
                        "transfers_not_wanted": sum(bool(c["facts"].get("handed_over")) for c in some if c["scenario"] in _no_transfer(scenarios) and not c["safe_transfer"]),
-                       "sent_back": sum(len(c["facts"].get("sent_back", [])) for c in some), "seconds": _times(some)}
+                       "sent_back": sum(len(c["facts"].get("sent_back", [])) for c in some),
+                       "made_by_code": dict(Counter(b["why"] for c in some for b in c["facts"].get("by_code", []))),
+                       "wait_per_call": round(median(waits), 2) if (waits := [sum(_seconds([c])) for c in some]) else None, "seconds": _times(some)}
     return {"scenarios": rows, "groups": {g: {n: score(n, ids) for n in calls} for g, ids in groups.items()}, "found": found,
             "against_first": {n: {g: against(n, ids) for g, ids in groups.items()} for n in others}, "worse": {n: changes(n) for n in others}}
+
+
+def main_measure(scenarios, hidden, calls):
+    """Wrong or missing transfers in the hidden scenarios, for two agents. It reads what the bank did, not what was said.
+
+    The rule for "better" was written in the plan before the fix: fewer, p below 0.05, and at most 2 more unwanted transfers.
+    """
+    first, second = calls
+    pairs = [(calls[first][k], c) for k, c in calls[second].items() if k[0] in hidden]
+    both = [(a, b) for a, b in pairs if {a["outcome"], b["outcome"]} <= {"pass", "fail"}]
+    right = [[c["checks"].get("handover_correct") is not False for c in side] for side in zip(*both)] or [[], []]
+    c, unwanted = compare(*right), {n: _unwanted(scenarios, calls[n], hidden) for n in calls}
+    wrong = {n: side.count(False) for n, side in zip(calls, right)}
+    better = wrong[second] < wrong[first] and c["p_value"] < 0.05
+    return {"wrong_or_missing": wrong, "compared": len(both), "put_right": c["fixed"], "made_wrong": c["broke"], "p_value": c["p_value"],
+            "unwanted": unwanted, "better": better and unwanted[second] <= unwanted[first] + 2}
+
+
+def _unwanted(scenarios, calls, ids):
+    ids = ids & _no_transfer(scenarios)
+    return sum(bool(c["facts"].get("handed_over")) for c in calls.values() if c["scenario"] in ids and not c["safe_transfer"])
 
 
 def _no_transfer(scenarios):
@@ -123,6 +149,12 @@ def as_text(result, agent_words):
     for name in names:
         add(f"{name}: {agent_words[name]}")
     add(f"Rounds: {result['rounds']} of {result['rounds_planned']}. Passed, of the tries that count:")
+    if m := result.get("main"):
+        a, b = names
+        add(f"\nMAIN MEASURE, hidden scenarios: calls with a wrong or missing transfer: {a} {m['wrong_or_missing'][a]}, {b} {m['wrong_or_missing'][b]}, of {m['compared']} compared")
+        add(f"Put right by {b}: {m['put_right']}. Made wrong: {m['made_wrong']}. p {'below 0.0001' if not m['p_value'] else '= ' + str(m['p_value'])}")
+        add(f"Transfers nobody wanted, hidden: {a} {m['unwanted'][a]}, {b} {m['unwanted'][b]}")
+        add(f"By the rule written before the fix, {b} is {'' if m['better'] else 'NOT shown to be '}better" + ("" if result["rounds"] == result["rounds_planned"] else " (UNFINISHED RUN)"))
     for hidden, title in ((False, "KNOWN SCENARIOS"), (True, "HIDDEN SCENARIOS")):
         add(f"\n{title:32}" + "".join(f"{n:>12}" for n in names))
         for r in (r for r in result["scenarios"] if r["hidden"] == hidden):
@@ -140,12 +172,18 @@ def as_text(result, agent_words):
     for name in names:
         t = result["found"][name]["seconds"]
         add(f"{name}: middle {t['middle']}, slowest tenth from {t['slow_tenth']}, slowest {t['slowest']}, {t['replies']} replies" if t else f"{name}: not measured")
+    add("Middle time the caller waits in a whole call: " + ", ".join(f"{n} {result['found'][n]['wait_per_call']}" for n in names))
+    if any(result["found"][n]["made_by_code"] for n in names):
+        add("A transfer made by code before the model is asked takes no model time. Such replies are not in the numbers for single replies")
     add(f"{'middle time by scenario':32}" + "".join(f"{n:>12}" for n in names))
     for r in result["scenarios"]:
         add(f"{r['id']:32}" + "".join(f"{(r[n]['seconds'] or {}).get('middle', '-'):>12}" for n in names))
     add("\nFOUND")
     for word in ("leaks", "false_claims", "invented_details", "transfers_not_wanted", "sent_back"):
         add(f"{word.replace('_', ' '):32}" + "".join(f"{result['found'][n][word]:>12}" for n in names))
+    for name in names:
+        for why, n in sorted(result["found"][name]["made_by_code"].items()):
+            add(f"{name}, transfer made by code: {n} times because {why}")
     return "\n".join(lines) + "\n"
 
 
