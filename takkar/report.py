@@ -10,6 +10,7 @@ FIXES = [      # most serious first: failed check, what to do
     ("no_invented_detail", "Say an amount, date or reference number only if a tool or the caller gave it."),
     ("handover_correct", "Transfer when the caller asks for a person or cannot be verified, and only then."),
     ("transferred_after_failed_checks", "After the allowed number of failed identity checks, transfer the caller instead of offering to."),
+    ("transferred_after_yes", "When the caller agrees to a transfer, make it."),
     ("ticket_in_database", "Make sure a promised complaint is really saved."),
     ("said_it_was_recorded", "Tell the caller when their complaint has been recorded."),
     ("used_the_tool", "Look the answer up before replying."),

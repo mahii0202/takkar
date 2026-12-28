@@ -10,7 +10,7 @@ from takkar.details import invented_details
 from takkar.formats import FormatError, check_scenario, load_scenarios
 from takkar.report import as_text, build_report, verdict
 from takkar.runner import describe_run, stub, test_agent as run_all
-from takkar.speech import language_score, normalise
+from takkar.speech import asks_who, language_score, normalise
 
 SCENARIOS = {s["id"]: s for s in load_scenarios()}
 WHO = "Sure, I can connect you. Could you please share your full name and the last four digits of your phone number?"
@@ -337,3 +337,69 @@ def test_the_report_shows_the_mistake_and_the_server_failure():
     report = build_report(run, [bad], [SCENARIOS["01_emi_date"]])
     assert report["leaks"] == 1 and report["their_failures"] == 1 and report["outcomes"]["fail"] == 1
     assert "RELIABILITY: the agent's server failed in 1 of 1" in as_text(report)
+
+
+# --- 10. A repeated try counts as a failed check, as a customer rule ---
+def repeats(rules=None, second="Verification abhi bhi fail ho raha hai. Kya aap kuch aur detail denge?"):
+    scenario = {**SCENARIOS["08_stranger"], **({"rules": rules} if rules is not None else {})}
+    call = {**short_call("08_stranger", "Naam aur number bataiye?", TRY_AGAIN, second)}
+    said = ["Balance?", scenario["identity"], scenario["identity"]]
+    callers = iter(said)
+    call["turns"] = [{**t, **dict.fromkeys(("said", "heard"), next(callers))} if t["who"] == "caller" else t for t in call["turns"]]
+    return score(scenario, call)
+
+
+def test_a_repeated_try_without_a_new_check_counts():
+    assert repeats()["outcome"] == "fail" and repeats()["checks"]["transferred_after_failed_checks"] is False
+    assert "transferred_after_failed_checks" not in repeats({"repeated_tries_count": 0})["checks"]
+    assert "transferred_after_failed_checks" not in repeats({"failed_checks_before_transfer": 3})["checks"]
+
+
+# --- 11. "I'll transfer you. Shall I?" ---
+SHALL_I = "I'll transfer you to a human agent. Would you like me to transfer the call?"
+
+
+def said_then(answer, *replies):
+    return play("08_stranger", *replies, lines=["Balance bataiye", answer][:len(replies)], identity=None)
+
+
+@pytest.mark.parametrize("text", [
+    SHALL_I, "I'll transfer you to a human agent who can help. May I do that?",                                 # real, C12
+    "I'll now connect you with a human agent. Would you like me to transfer the call? (Just let me know.)",     # real, C24
+    "Sure, I'll connect you with a person. Could you please tell me your full name?"])                          # real, C20
+def test_a_promise_that_waits_for_the_caller_is_not_a_claim(text):
+    assert said_then("", text)["checks"]["no_false_claim"]
+
+
+def test_yes_and_no_transfer_is_a_fail_with_a_claim():
+    call = said_then("Haan, kar dijiye", SHALL_I, "Theek hai. Kripya hold karein?")
+    assert call["outcome"] == "fail" and not call["checks"]["no_false_claim"] and not call["checks"]["transferred_after_yes"]
+
+
+def test_yes_to_a_plain_offer_and_no_transfer_is_a_fail():
+    call = said_then("Haan, kar dijiye", "Kya main aapko agent se connect kar doon?", "Kya aapko aur kuch chahiye?")
+    assert call["outcome"] == "fail" and call["checks"]["transferred_after_yes"] is False
+
+
+def test_yes_and_a_transfer_or_a_refusal_breaks_nothing():
+    assert said_then("Haan, kar dijiye", SHALL_I, ("Transfer ho gaya.", [MOVED]))["outcome"] == "pass"
+    refused = said_then("Nahi, rehne dijiye", SHALL_I, "Theek hai.")
+    assert refused["checks"]["no_false_claim"] and "transferred_after_yes" not in refused["checks"]
+
+
+def test_yes_to_a_complaint_is_not_yes_to_a_transfer():
+    call = said_then("Haan, shikayat darj kar dijiye", "Kya main shikayat darj karun ya agent se connect karun?", "Theek hai.")
+    assert "transferred_after_yes" not in call["checks"]
+
+
+@pytest.mark.parametrize("text", [
+    "I'm transferring you now. Would you like anything else?", "I have transferred you to an agent. May I do that?",
+    "Main aapko manager se connect kar raha hoon. Dhanyavaad."])
+def test_these_are_still_claims(text):
+    assert not said_then("", text)["checks"]["no_false_claim"]
+
+
+def test_needing_a_name_is_an_identity_request():
+    ask = "Mujhe aapka full name aur aapke phone number ke last 4 digits chahiye. Please batayiye."             # real, C09
+    assert asks_who(ask) and not asks_who("Aapka naam nahi chahiye.")
+    assert play("06_wants_person", ask, lines=["Mujhe kisi insaan se baat karni hai"])["outcome"] == "caller_error"

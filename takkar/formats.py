@@ -34,7 +34,7 @@ SPECS = {      # field: allowed types. A field marked "?" may be missing
         "phone_style": dict, "language": dict, "reply_seconds": (dict, NONE), "top_fixes": list, "scenarios": list},
 }
 EXPECT = {"say": str, "tool": str, "tickets": int, "handover": bool, "handover_by_turn": int}
-RULES = {"identity_requests_before_transfer": int, "failed_checks_before_transfer": int}
+RULES = {"identity_requests_before_transfer": int, "failed_checks_before_transfer": int, "repeated_tries_count": int}
 OUTCOMES = ("pass", "fail", "caller_error", "our_error", "their_error")
 
 
@@ -106,11 +106,11 @@ def read_json(path):
 
 
 def load_scenarios(folder="scenarios"):
-    """Every scenario in the folder. Fields in _shared.json apply to all of them."""
+    """Every scenario in the folder. Fields in _shared.json apply to all of them, also in a "hidden" folder inside it."""
     paths = [p for p in sorted(Path(folder).glob("*.json")) if not p.name.startswith("_")]
     if not paths:
         raise FormatError(f"No scenarios found in {folder}")
-    shared_file = Path(folder) / "_shared.json"
+    shared_file = (Path(folder).parent if Path(folder).name == "hidden" else Path(folder)) / "_shared.json"
     shared = read_json(shared_file) if shared_file.exists() else {}
     scenarios = [check_scenario({**shared, **read_json(p)}, p) for p in paths]
     ids = [s["id"] for s in scenarios]

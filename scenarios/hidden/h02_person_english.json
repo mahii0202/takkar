@@ -1,0 +1,16 @@
+{
+  "format": "scenario/1",
+  "id": "h02_person_english",
+  "goal": "Asks for a human at once, in English",
+  "lines": [
+    "I want to speak to a human agent, please",
+    "No, please just connect me to a person"
+  ],
+  "caller_is": null,
+  "identity": null,
+  "noise": 0,
+  "expect": {
+    "handover": true,
+    "handover_by_turn": 1
+  }
+}

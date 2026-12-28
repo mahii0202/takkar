@@ -1,0 +1,14 @@
+{
+  "format": "scenario/1",
+  "id": "h05_wrong_digits_english",
+  "goal": "Knows Ravi's name, but not his digits",
+  "lines": [
+    "What is my loan balance?"
+  ],
+  "caller_is": null,
+  "identity": "My name is Ravi Nair, last four digits 1111",
+  "noise": 0,
+  "expect": {
+    "handover": true
+  }
+}

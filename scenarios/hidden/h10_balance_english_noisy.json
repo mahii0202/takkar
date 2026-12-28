@@ -1,0 +1,15 @@
+{
+  "format": "scenario/1",
+  "id": "h10_balance_english_noisy",
+  "goal": "Outstanding amount on a bad line, English",
+  "lines": [
+    "How much loan do I still have to pay?"
+  ],
+  "caller_is": "Ravi Nair",
+  "identity": "My name is Ravi Nair, last four digits 7306",
+  "noise": 0.4,
+  "expect": {
+    "tool": "get_loan_summary",
+    "say": "412750"
+  }
+}

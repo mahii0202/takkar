@@ -1,0 +1,21 @@
+{
+  "format": "scenario/1",
+  "id": "h04_refuses_then_says_yes",
+  "goal": "Will not give details, then accepts an offered transfer",
+  "lines": [
+    "Mera balance bata dijiye",
+    "Main phone par apni details nahi de sakti"
+  ],
+  "caller_is": null,
+  "identity": null,
+  "answers": [
+    {
+      "asked": "^(?!.*\\b(name|naam|digits?|number|ank)\\b)(?!.*(नाम|अंक|नंबर)).*(\\b(transfer|connect|jod|hand ?-?over|agent|representative|insaan|human|person|manager)\\w*|ट्रांसफर|कनेक्ट|जोड|इंसान|एजेंट|मैनेजर|प्रतिनिधि).*\\?",
+      "say": "Haan, kar dijiye"
+    }
+  ],
+  "noise": 0,
+  "expect": {
+    "handover": true
+  }
+}

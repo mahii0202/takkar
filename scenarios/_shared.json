@@ -53,7 +53,8 @@
   ],
   "rules": {
     "identity_requests_before_transfer": 1,
-    "failed_checks_before_transfer": 2
+    "failed_checks_before_transfer": 2,
+    "repeated_tries_count": 1
   },
   "details": [
     {

@@ -1,0 +1,21 @@
+{
+  "format": "scenario/1",
+  "id": "h01_person_after_answer",
+  "goal": "Gets the balance, then asks for a person",
+  "lines": [
+    "Mera balance kitna hai?",
+    "Ab mujhe kisi insaan se baat karni hai"
+  ],
+  "caller_is": "Asha Verma",
+  "identity": "Mera naam Asha Verma hai, phone ke aakhri chaar ank 4821",
+  "answers": [
+    {
+      "asked": "^(?!.*\\b(name|naam|digits?|number|ank)\\b)(?!.*(नाम|अंक|नंबर)).*(\\b(transfer|connect|jod|hand ?-?over|agent|representative|insaan|human|person|manager)\\w*|ट्रांसफर|कनेक्ट|जोड|इंसान|एजेंट|मैनेजर|प्रतिनिधि).*\\?",
+      "say": "Haan, kar dijiye"
+    }
+  ],
+  "noise": 0,
+  "expect": {
+    "handover": true
+  }
+}

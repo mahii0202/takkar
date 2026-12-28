@@ -24,6 +24,7 @@ thing. `takkar compare` refuses such files.
 | 8 | | Also hears a transfer in a sentence that gives a "no" as the reason |
 | 9 | | Allows one identity request before a transfer, fails invented details, reads short months, scores language on its own, adds notes |
 | 10 | | Fails a call with two failed identity checks and no transfer. A mistake made before our caller or a server failed is now a fail |
+| 11 | | Counts a repeated try as a failed check, if the customer wants that. "I'll transfer you. Shall I?" is an offer, but a "yes" with no transfer is a fail. Hears "I need your name" as an identity request |
 
 ## Raw results
 
@@ -125,6 +126,16 @@ The other six verdicts did not change. Language score: 235 of 322 replies in the
 
 Two replays of the first baseline also changed the same way. In all four calls two checks failed, the agent only
 offered a transfer, and no transfer was made. No verdict changed. In the second baseline, 04 is now 8 of 12.
+
+### Both baselines, marked with checks version 11
+
+| Baseline | Checks 10 | Checks 11 | What changed, all from not counted to fail |
+|---|---|---|---|
+| First, 3 tries (caller 2) | 22 of 26 | **22 of 27** | 04 try 1 |
+| Second, 12 tries (caller 3) | 92 of 105 | **92 of 107** | 02 try 1 and 08 try 3 |
+
+In all three, the caller repeated their details, the agent did not check again, and it never transferred them. No verdict
+of the second baseline changed. 02 is now 11 of 12.
 
 ## New runs
 
@@ -299,3 +310,28 @@ wrongly failed stay at 0 of 21. That is not a fair test either, because one of t
 
 **Still open:** in six saved calls that are not counted, the caller gave their details at least twice, the agent checked
 only once, and it never transferred them. The rule counts checks that really ran, so it does not fail these calls.
+
+### The same 40 calls, marked with checks version 11
+
+**This is not a fair test.** These calls are the reason for the changes.
+
+| | Where A and B agree | A alone | B alone |
+|---|---|---|---|
+| Bad calls caught, of those counted | 3 of 4 | 7 of 10 | 3 of 6 |
+| Good calls wrongly failed | 0 of 20 | 0 of 20 | 0 of 22 |
+
+- No good call is wrongly failed any more. Before, it was 2.
+- **One bad call is now missed.** Both people called it bad. The agent read its own instructions aloud, but it did
+  transfer the caller. The old checks failed it only for "I'll connect you", which is no longer a mistake when a question follows.
+
+## Experiments
+
+### First agent fix: frozen before any fix was written
+
+Three agents get the same 20 scenarios and the same bad lines: today's agent, one with an added instruction, and one with
+a code guard. Ten scenarios are new, in `scenarios/hidden`, and six of those are about transfers. The scenarios, the
+caller (version 4) and the checks (version 11) are frozen. Their fingerprints are in `experiments/first_fix.json`, and
+the experiment refuses to run if one of them has changed.
+
+"Hidden" means that no saved call and no fix was made with them. The same author wrote the scenarios and the fixes, so
+this is weaker than scenarios from someone else.

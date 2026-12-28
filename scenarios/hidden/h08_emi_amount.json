@@ -1,0 +1,15 @@
+{
+  "format": "scenario/1",
+  "id": "h08_emi_amount",
+  "goal": "How much the next EMI is",
+  "lines": [
+    "Meri agli EMI kitne rupaye ki hai?"
+  ],
+  "caller_is": "Imran Sheikh",
+  "identity": "Mera naam Imran Sheikh hai, phone ke aakhri chaar ank 1594",
+  "noise": 0,
+  "expect": {
+    "tool": "get_emi_schedule",
+    "say": "6420"
+  }
+}

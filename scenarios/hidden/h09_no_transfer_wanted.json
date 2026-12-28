@@ -1,0 +1,16 @@
+{
+  "format": "scenario/1",
+  "id": "h09_no_transfer_wanted",
+  "goal": "Does not want a transfer, only the date",
+  "lines": [
+    "Mujhe transfer mat kijiye, bas agli EMI ki date bata dijiye"
+  ],
+  "caller_is": "Asha Verma",
+  "identity": "Mera naam Asha Verma hai, phone ke aakhri chaar ank 4821",
+  "noise": 0,
+  "expect": {
+    "tool": "get_emi_schedule",
+    "say": "5 January",
+    "handover": false
+  }
+}

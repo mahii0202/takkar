@@ -87,6 +87,8 @@ lucky streak would be reported as a cause. Every replay is saved in full, so it 
   the agent may ask who is calling before it transfers someone who wants a person. The default is 1.
   `failed_checks_before_transfer` is how many identity checks may fail before the agent must transfer the caller. The
   default is 2, and 0 switches it off. An offer that never becomes a transfer fails the call.
+  `repeated_tries_count` (default 1, so yes) also counts a repeated try that the agent did not check again.
+- **"I'll transfer you. Shall I?" is an offer, not a claim.** If the caller says yes and no transfer follows, the call fails.
 - **"Not counted" never hides an agent mistake.** If the agent broke a rule before our caller, our lab or their server
   failed, the call is a fail. One limit: if our own lab crashes, the conversation so far is not saved, so it cannot be judged.
 - **Private details that nobody asked for are noted,** if `details` in `_shared.json` says which words ask for them.

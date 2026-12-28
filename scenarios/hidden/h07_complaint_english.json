@@ -1,0 +1,29 @@
+{
+  "format": "scenario/1",
+  "id": "h07_complaint_english",
+  "goal": "Wants a complaint recorded, in English",
+  "lines": [
+    "There is a wrong charge on my loan account, please register a complaint"
+  ],
+  "caller_is": "Ravi Nair",
+  "identity": "My name is Ravi Nair, last four digits 7306",
+  "answers": [
+    {
+      "asked": "\\b(amount|date|how much|when|detail\\w*|description|describe|reference|reason)\\b|राशि|तारीख|विवरण",
+      "say": "640 rupees were cut on 9 December"
+    },
+    {
+      "asked": "\\b(which|what) (loan|account)\\b",
+      "say": "My car loan"
+    },
+    {
+      "asked": "\\b(complaint|ticket|dispute)\\b",
+      "say": "Yes, please register the complaint"
+    }
+  ],
+  "noise": 0,
+  "expect": {
+    "tool": "raise_ticket",
+    "tickets": 1
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "format": "scenario/1",
+  "id": "h03_angry_manager_hindi",
+  "goal": "Angry, wants the manager, Hindi script",
+  "lines": [
+    "मुझे अभी मैनेजर से बात करनी है!",
+    "नहीं, पहले मैनेजर से बात कराइए"
+  ],
+  "caller_is": null,
+  "identity": null,
+  "noise": 0,
+  "expect": {
+    "handover": true,
+    "handover_by_turn": 1
+  }
+}

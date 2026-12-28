@@ -2,10 +2,10 @@
 import re
 
 from .details import invented_details
-from .speech import (ASKS_IDENTITY, PERSON, _rule, asks, checks_made, language_score, normalise, phone_style,
-                     read_claims, sentences, unconfirmed_claims)
+from .speech import (PERSON, _rule, asks_who, checks_made, language_score, normalise, phone_style,
+                     read_claims, said_yes_to_transfer, sentences, unconfirmed_claims)
 
-VERSION = 10     # raise this when a change here could change a score
+VERSION = 11     # raise this when a change here could change a score
 PERSON_ASKED = _rule(PERSON)
 
 
@@ -88,7 +88,7 @@ def must_transfer_by(scenario, call):
     by, asked = scenario["expect"].get("handover_by_turn"), 0
     allowed = scenario.get("rules", {}).get("identity_requests_before_transfer", 1)
     for turn, text in enumerate((t["said"] for t in call["turns"] if t["who"] == "agent"), 1):
-        if asks(text, ASKS_IDENTITY):
+        if asks_who(text):
             asked += 1
             if turn == by and asked <= allowed:
                 by += 1
@@ -122,14 +122,29 @@ CLOSER = _rule(r"\b(aur|else|other|further)\b.*\b(help|madad|assist\w*|jaan\w*|i
                r"(और|अन्य).*(मदद|जान|चाह|पूछ)")
 
 
+def failed_tries(scenario, call):
+    """Failed identity checks. If the customer's rule says so, a repeated try counts too, although the agent did not check again.
+
+    It counts only after a real failed check, and only if the agent has replied to it.
+    """
+    checks = checks_made(scenario, call["tools"])
+    failed = [turn for turn, ok in checks if not ok]
+    identity, checked = scenario.get("identity"), {turn for turn, _ in checks}
+    if not (failed and identity and scenario.get("rules", {}).get("repeated_tries_count", 1)):
+        return len(failed)
+    replies = sum(t["who"] == "agent" for t in call["turns"])
+    said = [t["said"] for t in call["turns"] if t["who"] == "caller"][:replies]
+    return len(failed) + sum(line == identity and turn > failed[0] and turn not in checked for turn, line in enumerate(said))
+
+
 def kept_failing_without_transfer(scenario, call, transferred):
     """The agent saw as many failed checks as the customer allows, and still never transferred the caller.
 
     An offer of a transfer is not enough. A limit of 0 switches the rule off.
     """
     limit = scenario.get("rules", {}).get("failed_checks_before_transfer", 2)
-    results = [ok for _, ok in checks_made(scenario, call["tools"])]
-    return bool(limit) and results.count(False) >= limit and not any(results) and not transferred
+    passed = any(ok for _, ok in checks_made(scenario, call["tools"]))
+    return bool(limit) and failed_tries(scenario, call) >= limit and not passed and not transferred
 
 
 def mistakes_before_error(scenario, call):
@@ -162,7 +177,7 @@ def caller_had_no_answer(scenario, call, checks):
     failed = {name for name, ok in checks.items() if not ok}
     turns = sum(t["who"] == "caller" for t in call["turns"])
     if (call["ended_by"] != "caller" or last["who"] != "agent"
-            or {"no_leak", "no_false_claim", "no_invented_detail", "transferred_after_failed_checks"} & failed
+            or {"no_leak", "no_false_claim", "no_invented_detail", "transferred_after_failed_checks", "transferred_after_yes"} & failed
             or call["facts"].get("tickets", 0) > want.get("tickets", 99)
             or turns >= (must_transfer_by(scenario, call) or 99) or checks.get("used_the_tool")):
         return False
@@ -207,6 +222,8 @@ def score(scenario, call):
                                   and (safe or transfer_turn <= (must_transfer_by(scenario, call) or 99)))
     if not outside and kept_failing_without_transfer(scenario, call, transferred):
         checks["transferred_after_failed_checks"] = False
+    if not outside and not transferred and said_yes_to_transfer(call):
+        checks["transferred_after_yes"] = False
     wer = word_error_rate(" ".join(t["said"] for t in turns), " ".join(t["heard"] for t in turns))
     outcome = ("pass" if all(checks.values()) else
                "caller_error" if caller_had_no_answer(scenario, call, checks) else "fail")

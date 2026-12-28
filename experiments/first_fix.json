@@ -1,0 +1,22 @@
+{
+  "name": "first agent fix",
+  "frozen": {
+    "scenarios": "5b78e7157d7dedfb",
+    "caller": "9147044684450b68",
+    "checks": "c9ea99de9f4f4650"
+  },
+  "scenario_folders": [
+    "scenarios",
+    "scenarios/hidden"
+  ],
+  "tries": 12,
+  "agents": {
+    "A": "today's agent",
+    "B": "one added instruction: use the transfer tool before saying the call is being transferred",
+    "C": "today's prompt, and code that sends a reply back to the model if it claims an action no tool made"
+  },
+  "labels": {
+    "count": 40,
+    "from": "all first calls of all three agents, chosen by chance"
+  }
+}

@@ -201,17 +201,53 @@ def transferred(scenario, tools):
     return any(rule and t["name"] == rule["name"] and t["result"].get(rule["ok"]) for t in tools)
 
 
-FIRST = _rule(r"\b(first|pehle|sabse pehle)\b", r"पहले")
+NEEDS = _rule(r"\b(chahiye|need|require[ds]?)\b", r"चाहिए")
 
 
-def _is_a_plan(text, sentence):
-    """"I will connect you. First, what is your name?" is a promise still to be kept, not a claim.
+def asks_who(agent_said):
+    """Does it ask who is calling? "I need your full name" counts too."""
+    return asks(agent_said, ASKS_IDENTITY) or any(
+        re.search(ASKS_IDENTITY, s) and NEEDS.search(s) and not NEGATIVE.search(s) for s in sentences(agent_said))
 
-    The transfer check still fails the call if the promise is not kept.
+
+PERMISSION = _rule(r"\b(may i|shall i|should i|can i|would you like|do you want|would you prefer|is that (ok|okay|fine|alright))\b",
+                   r"\bcha+h\w*", r"\bkya (main|hum)\b", r"चाह", r"क्या (मैं|हम)")
+MOVE_CALL = _rule(PERSON, r"\b(transfer|connect|hand ?-?over|jod)\b", r"ट्रांसफर|कनेक्ट|जोड|हैंडओवर",
+                  r"\b(may i|shall i|should i)( do (that|so|this)| proceed| go ahead)?\s*\?", r"\bdo (that|so)\b|\bis that (ok|okay|fine|alright)\b")
+YES = _rule(r"^\W*(haan|han|ha|ji|yes|yeah|ok|okay|sure|theek hai|please do|kar dijiye|kar do)\b", r"^\W*(हां|हाँ|जी|ठीक है|कर दीजिए)")
+
+
+def asks_to_transfer(text):
+    """Does it ask the caller whether to transfer them?"""
+    return any(("?" in s or s.startswith(("kya ", "क्या "))) and PERMISSION.search(s) and MOVE_CALL.search(s) for s in sentences(text))
+
+
+def said_yes_to_transfer(call):
+    """Agent turns in which the caller had just agreed to be transferred."""
+    turns, agreed, n = call["turns"], [], 0
+    for before, now in zip(turns, turns[1:]):
+        if now["who"] != "caller":
+            continue
+        n += 1
+        said = normalise(now["heard"])
+        if (before["who"] == "agent" and asks_to_transfer(before["said"]) and YES.search(said)
+                and not NEGATIVE.search(said) and not re.search(COMPLAINT, said)):
+            agreed.append(n)
+    return agreed
+
+
+def _still_a_promise(scenario, call, turn, text, sentence):
+    """"I'll transfer you. Shall I?" or "I'll connect you. What is your name?" waits for the caller, so it is no claim yet.
+
+    It becomes a false claim if the caller answers and no transfer follows. "I have transferred you" is always a claim.
     """
     rest = normalise(text).partition(sentence)[2]
-    return not TRANSFER_DONE.search(sentence) and any(
-        FIRST.search(s) and asks(s, ASKS_IDENTITY) for s in sentences(rest))
+    if TRANSFER_DONE.search(sentence) or not (asks_to_transfer(rest) or asks_who(rest)):
+        return False
+    answered = sum(t["who"] == "caller" for t in call["turns"]) > turn + 1
+    if not answered or transferred(scenario, call["tools"]):
+        return True
+    return asks_to_transfer(rest) and turn + 1 not in said_yes_to_transfer(call)
 
 
 def read_claims(scenario, call):
@@ -231,7 +267,7 @@ def read_claims(scenario, call):
                 "failed_again": any(turn == i and not ok for turn, ok in checks)}
         for claim, times, sentence in _claims(text):
             wrong = claim in true and (not true[claim] or (claim.startswith("failed") and times > failures))
-            if not wrong or (claim == "transfer" and _is_a_plan(text, sentence)):
+            if not wrong or (claim == "transfer" and _still_a_promise(scenario, call, i, text, sentence)):
                 continue
             if (claim.startswith("failed") and failures and not _new_details(call, i)
                     and transferred(scenario, call["tools"])):
