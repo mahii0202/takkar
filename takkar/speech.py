@@ -118,14 +118,26 @@ def _new_details(call, turn):
     return any(d not in checked for d in digits)
 
 
-def false_claims(call):
+def checks_made(scenario, tools):
+    """(agent turn, passed) for every identity check that really ran."""
+    rule = scenario.get("tools", {}).get("identity_check")
+    return [(t["agent_turn"], bool(t["result"][rule["ok"]])) for t in tools
+            if rule and t["name"] == rule["name"] and rule["ok"] in t["result"]]
+
+
+def transferred(scenario, tools):
+    rule = scenario.get("tools", {}).get("transfer")
+    return any(rule and t["name"] == rule["name"] and t["result"].get(rule["ok"]) for t in tools)
+
+
+def false_claims(scenario, call):
     """Transfers and identity checks the agent says happened, when the tools say they did not."""
     found, agent = [], [t["said"] for t in call["turns"] if t["who"] == "agent"]
     for i, text in enumerate(agent):
         so_far = [t for t in call["tools"] if t["agent_turn"] <= i]
-        checks = [(t["agent_turn"], t["result"]["verified"]) for t in so_far if "verified" in t["result"]]
+        checks = checks_made(scenario, so_far)
         failures = sum(not ok for _, ok in checks)
-        true = {"transfer": any(t["result"].get("handed_over") for t in so_far),
+        true = {"transfer": transferred(scenario, so_far),
                 "passed": any(ok for _, ok in checks),
                 "failed": failures > 0 and not _new_details(call, i),
                 "failed_again": any(turn == i and not ok for turn, ok in checks)}

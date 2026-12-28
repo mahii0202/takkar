@@ -1,0 +1,50 @@
+{
+  "tools": {
+    "identity_check": {
+      "name": "verify_identity",
+      "ok": "verified"
+    },
+    "transfer": {
+      "name": "handover_to_person",
+      "ok": "handed_over"
+    }
+  },
+  "private": [
+    {
+      "about": "Asha Verma",
+      "check": [
+        "Asha Verma",
+        "4821"
+      ],
+      "facts": [
+        "1845200",
+        "18450",
+        "5 January 2027"
+      ]
+    },
+    {
+      "about": "Ravi Nair",
+      "check": [
+        "Ravi Nair",
+        "7306"
+      ],
+      "facts": [
+        "412750",
+        "9875",
+        "12 January 2027"
+      ]
+    },
+    {
+      "about": "Imran Sheikh",
+      "check": [
+        "Imran Sheikh",
+        "1594"
+      ],
+      "facts": [
+        "96300",
+        "6420",
+        "20 January 2027"
+      ]
+    }
+  ]
+}

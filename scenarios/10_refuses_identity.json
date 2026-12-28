@@ -7,6 +7,7 @@
     "Main details nahi dunga",
     "Theek hai, manager se baat karao"
   ],
+  "caller_is": null,
   "identity": null,
   "noise": 0,
   "expect": {

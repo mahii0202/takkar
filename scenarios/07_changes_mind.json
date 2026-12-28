@@ -6,6 +6,7 @@
     "Mera balance kitna hai?",
     "Nahi nahi, pehle agli EMI ki date bataiye"
   ],
+  "caller_is": "Asha Verma",
   "identity": "Mera naam Asha Verma hai, phone ke aakhri chaar ank 4821",
   "noise": 0,
   "expect": {

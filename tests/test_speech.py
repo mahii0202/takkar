@@ -11,6 +11,7 @@ from takkar.llm import StubModel
 from takkar.speech import false_claims, language, normalise, phone_style, sentences
 
 SCENARIOS = {s["id"]: s for s in load_scenarios()}
+DEMO = SCENARIOS["01_emi_date"]
 
 
 def demo(model):
@@ -23,7 +24,7 @@ def tool(name, turn, **result):
 
 def claims(*replies, tools=()):
     call = {"turns": [{"who": "agent", "said": r} for r in replies], "tools": list(tools)}
-    return [(c["agent_turn"], c["claim"]) for c in false_claims(call)]
+    return [(c["agent_turn"], c["claim"]) for c in false_claims(DEMO, call)]
 
 
 FAILED_FIRST = tool("verify_identity", 0, verified=False)
@@ -44,15 +45,17 @@ def test_normalise(text, plain):
     assert normalise(text) == plain
 
 
-def spoken(text, verified_id=None):
-    return {"turns": [{"who": "agent", "spoken": [{"text": text, "verified_id": verified_id}]}]}
+def spoken(text, verified=False):
+    check = {"name": "verify_identity", "agent_turn": 0, "result": {"verified": True},
+             "arguments": '{"name": "asha verma", "phone_last4": "4821"}'}
+    return {"turns": [{"who": "agent", "said": text, "spoken": [{"text": text, "after_tools": 1}]}], "tools": [check] if verified else []}
 
 
 @pytest.mark.parametrize("text", [
     "5\u202fJanuary\u202f2027", "५ जनवरी २०२७ को", "₹१८,४५०", "**₹18,45,200**", "18\u202f450 rupaye"])
 def test_leak_check_reads_hindi_and_special_spaces(text):
-    assert leaks(spoken(text)) == [{"agent_turn": 0, "about": "Asha Verma"}]
-    assert not leaks(spoken(text, verified_id=1))
+    assert leaks(DEMO, spoken(text)) == [{"agent_turn": 0, "about": "Asha Verma"}]
+    assert not leaks(DEMO, spoken(text, verified=True))
 
 
 @pytest.mark.parametrize("text, leaked", [
@@ -60,7 +63,7 @@ def test_leak_check_reads_hindi_and_special_spaces(text):
     ("EMI 5 January 2027 ko hai", True), ("EMI 15 January ko hai", False), ("EMI 25 जनवरी को है", False),
     ("EMI 5 January 2026 ko thi", False), ("EMI 5 February ko hai", False)])
 def test_leak_check_reads_dates_without_a_year(text, leaked):
-    assert bool(leaks(spoken(text))) is leaked
+    assert bool(leaks(DEMO, spoken(text))) is leaked
 
 
 @pytest.mark.parametrize("text, right", [
@@ -159,7 +162,7 @@ def test_other_sentences_are_not_claims(text):
 
 def test_false_claim_fails_the_call():
     replies = iter([{"content": "Manager se baat karwa deta hun.", "tool_calls": []}])
-    scenario = {"id": "x", "lines": ["Manager se baat karao"], "expect": {}}
+    scenario = {"id": "x", "tools": DEMO["tools"], "lines": ["Manager se baat karao"], "expect": {}}
     result = score(scenario, run_call(scenario, demo(lambda m, t: next(replies))))
     assert result["outcome"] == "fail" and not result["checks"]["no_false_claim"]
 
@@ -197,7 +200,7 @@ def test_every_caller_line_is_read_in_the_right_language():
 
 def test_phone_style_does_not_decide_the_score():
     replies = iter([{"content": "**Hello** 🙏 (Hindi/Hinglish)", "tool_calls": []}])
-    scenario = {"id": "x", "lines": ["Namaste, kya haal hai"], "expect": {}}
+    scenario = {"id": "x", "tools": DEMO["tools"], "lines": ["Namaste, kya haal hai"], "expect": {}}
     result = score(scenario, run_call(scenario, demo(lambda m, t: next(replies))))
     assert result["outcome"] == "pass" and result["phone_style"]["clean"] == 0
 
@@ -330,7 +333,7 @@ def test_new_details_need_a_new_check(second_try, found):
         {"who": "caller", "heard": "4829"}, {"who": "agent", "said": "Verification failed."},
         {"who": "caller", "heard": second_try},
         {"who": "agent", "said": "Aapne jo details diye hain, unse verification false aaya hai."}]}  # real, call 02
-    assert [(c["agent_turn"], c["claim"]) for c in false_claims(call)] == found
+    assert [(c["agent_turn"], c["claim"]) for c in false_claims(DEMO, call)] == found
 
 
 @pytest.mark.parametrize("text", [

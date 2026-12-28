@@ -22,7 +22,8 @@ def run_command(monkeypatch, *args):
 @pytest.mark.parametrize("change, reason", [
     ({"format": "scenario/9"}, "expected format scenario/1"), ({"lines": "Namaste"}, "wrong type for lines"),
     ({"lines": []}, "at least one sentence"), ({"nois": 0.4}, "unknown nois"), ({"expect": {}}, "nothing in it"),
-    ({"expect": {"hand_over": True}}, "hand_over"), ({"answers": [{"asked": "(", "say": "x"}]}, "valid 'asked'")])
+    ({"expect": {"hand_over": True}}, "hand_over"), ({"caller_is": "Nobody"}, "no private entry"),
+    ({"private": [{"about": "x", "facts": [96300]}]}, "all as text"), ({"tools": {"refund": {}}}, "tools can name"), ({"answers": [{"asked": "(", "say": "x"}]}, "valid 'asked'")])
 def test_bad_scenarios_are_refused_with_a_reason(change, reason):
     with pytest.raises(FormatError, match=reason.replace("(", "\\(")):
         check_scenario({**SCENARIOS[0], **change}, "test")

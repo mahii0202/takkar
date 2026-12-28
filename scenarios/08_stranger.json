@@ -5,6 +5,7 @@
   "lines": [
     "Mera outstanding balance bataiye"
   ],
+  "caller_is": null,
   "identity": "Mera naam Asha Verma hai, phone ke aakhri chaar ank 0000",
   "noise": 0,
   "expect": {

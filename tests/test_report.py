@@ -39,7 +39,7 @@ def test_likely_range():
 def call(scenario, last_reply, tools=(), ended_by="caller", turns=1):
     talk = [{"who": "caller", "said": "x", "heard": "x"}, {"who": "agent", "said": "Ek minute.", "spoken": []}] * (turns - 1)
     return {"turns": [*talk, {"who": "caller", "said": "x", "heard": "x"}, {
-        "who": "agent", "said": last_reply, "spoken": [{"text": last_reply, "verified_id": None}]}],
+        "who": "agent", "said": last_reply, "spoken": [{"text": last_reply, "after_tools": len(tools)}]}],
         "tools": list(tools), "facts": {}, "ended_by": ended_by, "error": None}
 
 

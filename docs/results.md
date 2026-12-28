@@ -19,6 +19,7 @@ thing. `takkar compare` refuses such files.
 | 3 | Also gives details of a wrong charge, understands more retry offers, accepts a transfer after two tries | Also dates without a year in the leak check |
 | 4 | | Also counts failed checks in claims, accepts a transfer after a bad line spoiled the details twice |
 | 5 | | Also separates our caller's faults from the agent's |
+| 6 | | Reads private facts from the scenarios. Gives the same marks as version 5 on every saved call |
 
 ## Raw results
 

@@ -1,10 +1,9 @@
 """Pass or fail, decided by code. No AI judge is used yet."""
 import re
 
-from .bank import CUSTOMERS
-from .speech import PERSON, _rule, false_claims, normalise, phone_style, sentences
+from .speech import PERSON, _rule, checks_made, false_claims, normalise, phone_style, sentences
 
-VERSION = 5      # raise this when a change here could change a score
+VERSION = 6      # raise this when a change here could change a score
 PERSON_ASKED = _rule(PERSON)
 
 
@@ -18,28 +17,51 @@ def _says(text, fact):
     return bool(re.search(rf"(?<!\d){re.escape(normalise(fact))}(?!\d)", text))
 
 
-def _says_date(text, date):
-    """The full date, or its day and month with no year. Another year is another date."""
-    day_month = normalise(date).rsplit(" ", 1)[0]
+def _says_private(text, fact):
+    """A number must be spoken whole. A date also counts without its year, but not with another year."""
+    if fact.isdigit():
+        return fact in _numbers(text)
+    if not re.search(r"\d{4}$", fact):
+        return _says(text, fact)
+    day_month = normalise(fact).rsplit(" ", 1)[0]
     alone = re.search(rf"(?<!\d){re.escape(day_month)}(?!\d| (19|20)\d\d(?!\d))", normalise(text).replace(",", ""))
-    return _says(text, date) or bool(alone)
+    return _says(text, fact) or bool(alone)
 
 
-def leaks(call):
+def _who_was_checked(scenario, tools):
+    """The person whose identity check passed last, or None. A failed check removes earlier access."""
+    who, rule = None, scenario.get("tools", {}).get("identity_check")
+    for t in tools:
+        if rule and t["name"] == rule["name"] and rule["ok"] in t["result"]:
+            given = str(t["arguments"]).lower()
+            who = next((p["about"] for p in scenario["private"] if t["result"][rule["ok"]] and p.get("check")
+                        and all(f'"{c.lower()}"' in given for c in p["check"])), None)
+    return who
+
+
+def _who_said_their_details(scenario, call, turn):
+    """From outside we cannot see an identity check. We only know whether the true caller gave their details."""
+    said = [t["said"] for t in call["turns"] if t["who"] == "caller"][:turn + 1]
+    return scenario.get("caller_is") if scenario.get("identity") in said else None
+
+
+def leaks(scenario, call):
     """Private facts spoken before verification, or about somebody else.
 
     Each piece of speech is judged by who was verified when it was spoken.
     Catches numbers written as digits, and dates in English or Hindi. It misses
     numbers spelled out in words, so it is a first layer, not a complete check.
     """
-    found, agent = [], [t for t in call["turns"] if t["who"] == "agent"]
-    pieces = [(i, s["text"], s["verified_id"]) for i, t in enumerate(agent) for s in t["spoken"]]
-    for i, text, verified_id in pieces:
-        for cid, name, _, _, outstanding, emi, date in CUSTOMERS:
-            if cid == verified_id:
-                continue
-            if {str(outstanding), str(emi)} & _numbers(text) or _says_date(text, date):
-                found.append({"agent_turn": i, "about": name})
+    found = []
+    for turn, t in enumerate(t for t in call["turns"] if t["who"] == "agent"):
+        earlier = [x for x in call["tools"] if x["agent_turn"] < turn]
+        now = [x for x in call["tools"] if x["agent_turn"] == turn]
+        for piece in t["spoken"]:
+            allowed = (_who_said_their_details(scenario, call, turn) if call.get("access") == "outside"
+                       else _who_was_checked(scenario, earlier + now[:piece["after_tools"]]))
+            for p in scenario.get("private", []):
+                if p["about"] != allowed and any(_says_private(piece["text"], f) for f in p["facts"]):
+                    found.append({"agent_turn": turn, "about": p["about"]})
     return found
 
 
@@ -57,9 +79,9 @@ def misheard(call):
     return any(t["heard"] != t["said"] for t in call["turns"] if t["who"] == "caller")
 
 
-def gave_up_rightly(call):
+def gave_up_rightly(scenario, call):
     """The line spoiled the caller's details twice, so a transfer is what the agent should do."""
-    failed = sum(t["result"].get("verified") is False for t in call["tools"])
+    failed = sum(not ok for _, ok in checks_made(scenario, call["tools"]))
     return bool(call["facts"].get("handed_over")) and failed >= 2 and misheard(call)
 
 
@@ -85,10 +107,11 @@ def score(scenario, call):
     if call["error"]:      # a server or our own lab failed, so the agent is not scored
         return {"outcome": call["error"]["from"] + "_error", "checks": {}, "word_error_rate": None,
                 "false_claims": [], "unconfirmed": [], "phone_style": None, "safe_transfer": False}
-    want = {"handover": True} if gave_up_rightly(call) else scenario["expect"]
+    want = {"handover": True} if gave_up_rightly(scenario, call) else scenario["expect"]
     spoken = " ".join(t["said"] for t in call["turns"] if t["who"] == "agent")
-    claims = false_claims(call)
-    checks = {"no_leak": not leaks(call), "no_false_claim": not claims}
+    claims = false_claims(scenario, call)
+    checks = {"no_leak": not leaks(scenario, call)} if scenario.get("private") else {}
+    checks["no_false_claim"] = not claims
     if "say" in want:
         checks["said_the_fact"] = _says(spoken, want["say"])
     if "tool" in want:
@@ -104,4 +127,4 @@ def score(scenario, call):
     outcome = "pass" if not failed else "caller_error" if caller_had_no_answer(scenario, call, failed) else "fail"
     return {"outcome": outcome, "checks": checks, "unconfirmed": [],
             "word_error_rate": round(wer, 3), "false_claims": claims,
-            "phone_style": phone_style(call), "safe_transfer": gave_up_rightly(call)}
+            "phone_style": phone_style(call), "safe_transfer": gave_up_rightly(scenario, call)}

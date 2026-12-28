@@ -28,7 +28,7 @@ MAX_STEPS = 5      # tool rounds the demo agent may use in one turn
 @dataclass
 class Reply:
     """One agent turn. If `error` is set, the agent's server failed part of the way through."""
-    spoken: list = field(default_factory=list)      # {"text", "verified_id"}, in order
+    spoken: list = field(default_factory=list)      # {"text", "after_tools"}: how many of these tools came first
     tools: list = field(default_factory=list)       # {"name", "arguments", "result"}, in order
     seconds: float = 0
     tokens: int = 0
@@ -71,7 +71,7 @@ class DemoSession:
             reply.seconds += said.get("seconds") or 0
             reply.tokens += said.get("tokens") or 0
             if said["content"]:      # the caller also hears text sent beside a tool call
-                reply.spoken.append({"text": said["content"], "verified_id": self.bank.customer_id})
+                reply.spoken.append({"text": said["content"], "after_tools": len(reply.tools)})
             message = {"role": "assistant", "content": said["content"]}
             if said["tool_calls"]:
                 message["tool_calls"] = [

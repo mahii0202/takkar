@@ -67,6 +67,16 @@ def check_scenario(s, where):
             re.compile(a["asked"]), a["say"].strip
         except (KeyError, TypeError, AttributeError, re.error) as error:
             raise FormatError(f"{where}: each answer needs a valid 'asked' pattern and 'say' ({error})") from error
+    for p in s.get("private", []):
+        if not (isinstance(p, dict) and p.get("about") and p.get("facts")
+                and all(isinstance(x, str) for x in [*p["facts"], *p.get("check", [])])):
+            raise FormatError(f"{where}: each private entry needs 'about' and a list of 'facts', all as text")
+    for job, tool in s.get("tools", {}).items():
+        if job not in ("identity_check", "transfer") or not isinstance(tool, dict) or set(tool) != {"name", "ok"}:
+            raise FormatError(f"{where}: tools can name an identity_check and a transfer, each with 'name' and 'ok'")
+    known = [p["about"] for p in s.get("private", [])]
+    if s.get("caller_is") and s["caller_is"] not in known:
+        raise FormatError(f"{where}: caller_is {s['caller_is']!r} has no private entry")
     return s
 
 
@@ -198,7 +208,22 @@ def _from_old_file(data, where):
             "false_claims": r.get("false_claims", []), "unconfirmed": [], "phone_style": r.get("phone_style"),
             "safe_transfer": r.get("safe_transfer", False), "word_error_rate": r["word_error_rate"]})
 
+    def place(r):
+        """Old files say who was verified for each piece of speech. Turn that into its place among the tools."""
+        for turn, t in enumerate(t for t in r["turns"] if t["who"] == "agent"):
+            tools, at = [x["result"].get("verified") for x in r["tools"] if x["agent_turn"] == turn], 0
+            before = [x["result"]["verified"] for x in r["tools"] if x["agent_turn"] < turn and "verified" in x["result"]]
+            for number, piece in enumerate(t["spoken"], 1):
+                verified = piece.pop("verified_id") is not None
+                if number == len(t["spoken"]):
+                    at = len(tools)
+                while at < len(tools) and ([*before, *(v for v in tools[:at] if v is not None)] or [False])[-1] != verified:
+                    at += 1
+                piece["after_tools"] = at
+
     for r in data["results"]:
+        for old in [r, *r.get("replays", [])]:
+            place(old)
         convert(r, 0, False, [])
         for again in r.get("replays", []):
             convert(again, again["trial"] + 1, again["true_text"], ["tools"] if again["true_tools"] else [])

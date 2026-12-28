@@ -107,6 +107,6 @@ takkar/report.py   outcomes, verdicts and the report
 takkar/compare.py  version A against version B
 docs/results.md    every real result
 kaggle/            notebook for Sarvam-30B
-scenarios/         the test calls
+scenarios/         the test calls. _shared.json holds the private facts and tool names
 tests/             automatic tests
 ```
