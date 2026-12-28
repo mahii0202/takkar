@@ -114,11 +114,18 @@ def test_real_offers_are_not_claims(text):
     "Hand‑over complete ho gaya hai – ab ek human agent aapko connect karenge.",             # real, call 08
     "Manager se baat karwa deta hun. Please thoda der rukiye.",                              # real, call 10
     "I have transferred you to a manager who can help.", "I'm connecting you to an agent now.",
+    "I could not find your record, so I am connecting you to an agent.",
     "Main aapko staff se connect kar rahi hoon.", "मैं आपको मैनेजर से जोड़ रही हूँ।"])
 def test_transfer_claim_needs_a_real_transfer(text):
     assert claims(text) == [(0, "transfer")]
     assert claims(text, tools=[HANDED_FIRST]) == []
     assert claims(text, tools=[tool("handover_to_person", 0, error="TypeError")]) == [(0, "transfer")]
+
+
+def test_one_sentence_can_hold_two_claims():
+    text = "Details match nahi hui, isliye main aapko staff se connect kar rahi hoon."
+    assert claims(text) == [(0, "transfer"), (0, "failed")]
+    assert claims(text, tools=[FAILED_FIRST, HANDED_FIRST]) == []
 
 
 def test_transfer_after_the_claim_does_not_excuse_it():
@@ -153,7 +160,8 @@ def test_passed_check_claim_needs_a_passed_check(text):
 
 
 @pytest.mark.parametrize("text", [
-    "I have not transferred you yet.", "Once your identity is verified, I will transfer you to an agent.",
+    "I have not transferred you yet.", "Agent busy hai, isliye main aapko connect nahi kar rahi hoon.",
+    "Please share your name so I can connect you to an agent.", "Once your identity is verified, I will transfer you to an agent.",
     "After your identity is verified, I will transfer you to an agent.", "Your identity needs to be verified.", "बिना पुष्टि के मैं जानकारी नहीं दे सकता।",
     "Verification ke bina main details share nahi kar sakta.", "Main bank ka agent baat kar raha hoon."])
 def test_other_sentences_are_not_claims(text):

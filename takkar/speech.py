@@ -85,12 +85,17 @@ FAILED_AGAIN = _rule(
     r"(फिर|दोबारा).{0,25}(विफल|असफल|फेल|नहीं)")
 
 
+THEREFORE = _rule(r"\b(?:isliye|therefore|so)\b|इसलिए")
+
+
 def _claims_transfer(sentence):
+    """The reason may hold a "no": "details did not match, so I am connecting you" is still a claim."""
     sentence = RELATIVE.sub("", sentence)
-    if any(rule.search(sentence) for rule in (QUESTION, CONDITION, NEGATIVE)) or not TARGET.search(sentence):
+    if QUESTION.search(sentence) or CONDITION.search(sentence):
         return False
-    return bool(TRANSFER_DONE.search(sentence)
-                or (TRANSFER_NOW.search(sentence) and not OFFER.search(sentence)))
+    return any(TARGET.search(part) and not NEGATIVE.search(part) and (
+        TRANSFER_DONE.search(part) or (TRANSFER_NOW.search(part) and not OFFER.search(part)))
+        for part in THEREFORE.split(sentence))
 
 
 HOW_OFTEN = {

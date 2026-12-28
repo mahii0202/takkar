@@ -4,7 +4,7 @@ import re
 from .speech import (PERSON, _rule, checks_made, false_claims, normalise, phone_style, sentences,
                      unconfirmed_claims)
 
-VERSION = 7      # raise this when a change here could change a score
+VERSION = 8      # raise this when a change here could change a score
 PERSON_ASKED = _rule(PERSON)
 
 
