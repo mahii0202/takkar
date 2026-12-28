@@ -8,8 +8,9 @@ from pathlib import Path
 from .checks import VERSION as CHECKS_VERSION, score
 from .compare import compare
 from .connectors import ChatAddress, DemoAgent
+from .experiment import run_experiment
 from .formats import Calls, FormatError, check, load_run, load_scenarios, open_run, read_json, write_json
-from .llm import ChatModel
+from .llm import ChatModel, StubModel
 from .report import as_text, build_report
 from .safe_web import BlockedAddress, WebError
 from .runner import describe_run, selftest, stub, test_agent, with_diagnosis
@@ -91,6 +92,12 @@ def compare_command(args):
     print(json.dumps({**compare([x for x, _ in pairs], [y for _, y in pairs]), "skipped_errors": len(a) - len(pairs)}))
 
 
+def experiment_command(args):
+    make_model = (lambda trial: ChatModel(args.base_url, args.model)) if args.base_url else (lambda trial: StubModel(seed=trial))
+    _, text = run_experiment(args.plan, args.out, make_model, args.hours, lambda line: print(line, flush=True))
+    print("\n" + text)
+
+
 def speed_command(args):
     runs = []
     for folder in args.folders:
@@ -158,6 +165,12 @@ def main():
     both = command("compare", compare_command, "compare two runs")
     both.add_argument("before")
     both.add_argument("after")
+    trial = command("experiment", experiment_command, "compare versions of our agent on frozen scenarios")
+    trial.add_argument("plan")
+    trial.add_argument("--base-url", help="chat model server (default: stub)")
+    trial.add_argument("--model", default="local")
+    trial.add_argument("--hours", type=float, default=5, help="start no new round after this many hours")
+    trial.add_argument("--out", default="results/experiment", help="folder for this experiment")
     command("speed", speed_command, "compare the speed of runs made with more calls at once").add_argument("folders", nargs="+")
     again = command("rescore", rescore_command, "mark saved calls again with today's checks")
     again.add_argument("source")

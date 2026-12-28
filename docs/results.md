@@ -335,3 +335,17 @@ the experiment refuses to run if one of them has changed.
 
 "Hidden" means that no saved call and no fix was made with them. The same author wrote the scenarios and the fixes, so
 this is weaker than scenarios from someone else.
+
+| Agent | What is different from today's agent |
+|---|---|
+| A | Nothing |
+| B | One more line in its instructions: "Use handover_to_person before you say that the call is being transferred." |
+| C | Code sends a reply back to the model, at most twice in a turn, if it claims a transfer, a saved complaint or an identity check that no tool made |
+
+- The guard in C has its own rules and does not use the checks' rules, or it would pass them by design. It was tried on
+  saved calls of the old scenarios only.
+- The time of replies that were sent back counts as the agent's reply time.
+- The same try has the same bad line for all three, but the model's own luck differs. So some calls get worse by chance.
+- 40 calls for the next labels are chosen by chance from all 720. The choice does not look at the marks.
+
+Not run yet with the real model.

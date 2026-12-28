@@ -12,9 +12,12 @@ import json
 import time
 import uuid
 from dataclasses import dataclass, field
+from pathlib import Path
 from urllib.parse import urlsplit
 
+from . import guard as guard_module
 from .bank import CUSTOMERS, Bank, tool_schemas
+from .guard import MOST_TIMES, not_done, note
 from .llm import ServerError
 from .safe_web import BlockedAddress, WebError, check_address, post
 
@@ -25,6 +28,8 @@ phone number, and check them with verify_identity.
 Never guess a date or an amount. Use a tool, then say exactly what it returned.
 Never share details of any other person.
 If the caller asks for a person, or verification fails twice, use handover_to_person."""
+
+TRANSFER_FIRST = "\nUse handover_to_person before you say that the call is being transferred."      # the first fix we try
 
 MAX_STEPS = 5      # tool rounds the demo agent may use in one turn
 
@@ -44,36 +49,46 @@ class DemoAgent:
     """Our own loan agent: a chat model, a prompt and the made-up bank."""
     access = "replay"
 
-    def __init__(self, make_model, make_bank=Bank):
-        """make_model(trial) returns the model for one call."""
-        self.make_model, self.make_bank = make_model, make_bank
+    def __init__(self, make_model, make_bank=Bank, prompt=PROMPT, guard=False):
+        """make_model(trial) returns the model for one call. With guard, a reply that claims an action no tool made goes back."""
+        self.make_model, self.make_bank, self.prompt, self.guard = make_model, make_bank, prompt, guard
         # A correct bank cannot be repaired, so that repair is not offered.
         self.repairs = () if make_bank is Bank else ("tools",)
 
     def describe(self):
-        return {"name": "demo loan agent", **self.make_model(0).describe(), "prompt": PROMPT,
-                "tools": tool_schemas(), "max_steps": MAX_STEPS, "customers": [list(c) for c in CUSTOMERS]}
+        guard = {"guard": Path(guard_module.__file__).read_text(encoding="utf-8")} if self.guard else {}
+        return {"name": "demo loan agent", **self.make_model(0).describe(), "prompt": self.prompt,
+                "tools": tool_schemas(), "max_steps": MAX_STEPS, "customers": [list(c) for c in CUSTOMERS], **guard}
 
     def open(self, call_id, trial=0, repairs=()):
-        return DemoSession(self.make_model(trial), Bank() if "tools" in repairs else self.make_bank())
+        return DemoSession(self.make_model(trial), Bank() if "tools" in repairs else self.make_bank(), self.prompt, self.guard)
 
 
 class DemoSession:
-    def __init__(self, model, bank):
-        self.model, self.bank = model, bank
-        self.messages = [{"role": "system", "content": PROMPT}]
+    def __init__(self, model, bank, prompt=PROMPT, guard=False):
+        self.model, self.bank, self.guard = model, bank, guard
+        self.messages = [{"role": "system", "content": prompt}]
+        self.tools, self.turn, self.sent_back = [], -1, []
 
     def send(self, text):
         self.messages.append({"role": "user", "content": text})
-        reply = Reply()
-        for _ in range(MAX_STEPS):
+        reply, draft, returned, steps = Reply(), [], 0, 0      # draft: a reply sent back, which the caller never hears
+        self.turn += 1
+        while steps < MAX_STEPS:
             try:
-                said = self.model(self.messages, tool_schemas())
+                said = self.model(self.messages + draft, tool_schemas())
             except ServerError as error:
                 reply.error = str(error)
                 break
             reply.seconds += said.get("seconds") or 0
             reply.tokens += said.get("tokens") or 0
+            claim = self._claims_too_much(said, reply, text) if returned < MOST_TIMES else None
+            if claim:
+                returned += 1
+                self.sent_back.append({"agent_turn": self.turn, "said": said["content"], "claimed": claim[0]})
+                draft = [{"role": "assistant", "content": said["content"]}, {"role": "user", "content": note(claim)}]
+                continue
+            draft, steps = [], steps + 1
             if said["content"]:      # the caller also hears text sent beside a tool call
                 reply.spoken.append({"text": said["content"], "after_tools": len(reply.tools)})
             message = {"role": "assistant", "content": said["content"]}
@@ -87,8 +102,15 @@ class DemoSession:
                 break
             for c in said["tool_calls"]:
                 self._use_tool(c, reply)
+        self.tools += reply.tools
         reply.ended = self.bank.handed_over
         return reply
+
+    def _claims_too_much(self, said, reply, heard):
+        if not self.guard or not said["content"]:
+            return None
+        asked = [{"name": c["name"], "result": {"asked": True}} for c in said["tool_calls"]]      # used right after these words
+        return not_done(said["content"], self.tools + reply.tools + asked, reply.tools + asked, heard)
 
     def _use_tool(self, c, reply):
         try:
@@ -100,7 +122,8 @@ class DemoSession:
                               "content": json.dumps(result, ensure_ascii=False)})
 
     def close(self):
-        return {"tickets": self.bank.ticket_count(), "handed_over": self.bank.handed_over}
+        return {"tickets": self.bank.ticket_count(), "handed_over": self.bank.handed_over,
+                **({"sent_back": self.sent_back} if self.guard else {})}
 
 
 class ChatAddress:
