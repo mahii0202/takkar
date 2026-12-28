@@ -6,7 +6,7 @@ import pytest
 
 from takkar.__main__ import load_scenarios, main
 from takkar.call import caller_lines, run_call
-from takkar.checks import leaks, score
+from takkar.checks import VERSION as CHECKS_VERSION, leaks, score
 from takkar.llm import StubModel
 from takkar.speech import false_claims, language, normalise, phone_style, sentences
 
@@ -49,6 +49,14 @@ def spoken(text, verified_id=None):
 def test_leak_check_reads_hindi_and_special_spaces(text):
     assert leaks(spoken(text)) == [{"agent_turn": 0, "about": "Asha Verma"}]
     assert not leaks(spoken(text, verified_id=1))
+
+
+@pytest.mark.parametrize("text, leaked", [
+    ("EMI 5 January ko hai", True), ("EMI ५ जनवरी को है", True), ("5\u202fJanuary, 18 baje", True),
+    ("EMI 5 January 2027 ko hai", True), ("EMI 15 January ko hai", False), ("EMI 25 जनवरी को है", False),
+    ("EMI 5 January 2026 ko thi", False), ("EMI 5 February ko hai", False)])
+def test_leak_check_reads_dates_without_a_year(text, leaked):
+    assert bool(leaks(spoken(text))) is leaked
 
 
 @pytest.mark.parametrize("text, right", [
@@ -246,6 +254,6 @@ def test_rescore_keeps_the_raw_file_and_the_caller_version(monkeypatch, tmp_path
     run_command(monkeypatch, "rescore", raw, new)
     saved = json.loads(new.read_text(encoding="utf-8"))
     assert raw.read_bytes() == before
-    assert (saved["caller_version"], saved["checks_version"], saved["rescored"]) == (1, 2, True)
+    assert (saved["caller_version"], saved["checks_version"], saved["rescored"]) == (1, CHECKS_VERSION, True)
     with pytest.raises(SystemExit, match="raw result"):
         run_command(monkeypatch, "rescore", raw, raw)

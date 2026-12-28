@@ -47,7 +47,9 @@ Tests: `pip install pytest`, then `python -m pytest`.
 3. Also give it answers from a known-good bank. Now passes: **tools or data**.
 4. Still failing with perfect inputs: **reasoning**, or **flaky** if it passes now and then.
 
-A repair needs at least four passes out of five to count.
+A repair needs at least four passes out of five to count. A repair that changes nothing is skipped:
+exact words when nothing was misheard, or good tools when the bank is already correct. Otherwise a
+lucky streak would be reported as a cause. Every replay is saved in full, so it can be marked again.
 
 ## Design choices
 
@@ -69,9 +71,9 @@ A repair needs at least four passes out of five to count.
 
 - The bad line only confuses digits. Real speech errors are more varied.
 - The caller follows a script and decides what to say by matching keywords.
-- The leak check reads digits, and full dates in English or Hindi. It misses numbers spoken as words
-  and dates without a year.
+- The leak check reads digits, and dates in English or Hindi. It misses numbers spoken as words.
 - The false-claim check uses word patterns, so unusual wording can slip past it.
+- On a bad line, an unstable agent can still pass a repair by luck. Read the pass rates, not only the cause.
 - A call can have two faults. The finder reports the first repair that works.
 
 ## Layout

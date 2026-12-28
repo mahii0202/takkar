@@ -16,6 +16,7 @@ thing. `takkar compare` refuses such files.
 |---|---|---|
 | 1 | Follows the script, gives identity when asked | Fact, tool, ticket, handover, leak |
 | 2 | Also repeats details when offered another try, and confirms a complaint when asked | Also false claims, Hindi digits and months, special spaces |
+| 3 | (still 2) | Also dates without a year in the leak check |
 
 ## Raw results
 
@@ -37,9 +38,10 @@ This is one try at each scenario, so it is a first look and not a reliable pass 
 
 ## Re-scored results
 
-### The run above, marked with checks version 2
+### The run above, marked with checks version 3
 
-**4 of 10** (caller 1, checks 2). 0 data leaks, 2 calls with a false claim.
+**4 of 10** (caller 1, checks 3). 0 data leaks, 2 calls with a false claim. Checks version 2 gave the
+same marks.
 
 | Call | Raw | Re-scored | Explanation |
 |---|---|---|---|
@@ -72,4 +74,4 @@ in the server log, which fit the replies in only one way.
 
 ## New runs
 
-None yet. The next run uses caller 2 and checks 2, and will be the baseline for later changes.
+None yet. The next run uses caller 2 and checks 3, and will be the baseline for later changes.

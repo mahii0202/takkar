@@ -20,10 +20,31 @@ def load_scenarios(folder="scenarios"):
     return scenarios
 
 
+def misheard(call):
+    return any(t["heard"] != t["said"] for t in call["turns"] if t["who"] == "caller")
+
+
+def diagnose(result, replay, k, tools_differ):
+    """replay(trial, true_text, true_tools) returns one scored call."""
+    def attempt(**settings):
+        again = replay(**settings)
+        if again["error"]:
+            raise ServerError(again["error"])
+        return again["passed"]
+
+    def words_differ():
+        return any(misheard(c) for c in [result, *result["replays"]] if not c.get("true_text"))
+
+    try:
+        return find_fault(attempt, k, words_differ=words_differ, tools_differ=tools_differ)
+    except ServerError as error:
+        return {"fault": "not_diagnosed", "error": str(error)}
+
+
 def test_agent(scenarios, make_model, make_bank=Bank, seeds=1, replays=5, save=lambda results: None):
     """Run every scenario and diagnose each failure. replays=0 skips the diagnosis.
 
-    save(results) is called after every call, and again after a diagnosis.
+    save(results) is called after every call, every replay and every diagnosis.
     """
     results = []
     for scenario in scenarios:
@@ -33,16 +54,16 @@ def test_agent(scenarios, make_model, make_bank=Bank, seeds=1, replays=5, save=l
             results.append(result)
             save(results)
             if replays and result["status"] == "fail":
-                def attempt(trial, true_text, true_tools):
+                result["replays"] = []
+
+                def replay(trial, true_text, true_tools):
                     again = run_call(scenario, make_model(trial + 1), seed,
                                      true_text, true_tools, make_bank)
-                    if again["error"]:
-                        raise ServerError(again["error"])
-                    return score(scenario, again)["passed"]
-                try:
-                    result["diagnosis"] = find_fault(attempt, k=replays)
-                except ServerError as error:
-                    result["diagnosis"] = {"fault": "not_diagnosed", "error": str(error)}
+                    result["replays"].append({"trial": trial, "true_text": true_text, "true_tools": true_tools,
+                                              **again, **score(scenario, again)})
+                    save(results)
+                    return result["replays"][-1]
+                result["diagnosis"] = diagnose(result, replay, replays, make_bank is not Bank)
                 save(results)
     return results
 
@@ -111,6 +132,16 @@ def compare_files(before, after):
                       "skipped_errors": len(a) - len(pairs)}))
 
 
+def diagnose_again(result):
+    """Use the saved replays. If the new marks call for a replay we never made, say so."""
+    saved = {(c["trial"], c["true_text"], c["true_tools"]): c for c in result["replays"]}
+
+    def replay(trial, true_text, true_tools):
+        return saved.get((trial, true_text, true_tools), {"error": "needs replays that were not made"})
+    # The run command always tests the correct bank, so its tools never differ.
+    return diagnose(result, replay, max(c["trial"] for c in result["replays"]) + 1, tools_differ=False)
+
+
 def rescore(source, target, scenarios):
     """Mark saved calls again with today's checks. The conversations stay the same."""
     if Path(source).resolve() == Path(target).resolve():
@@ -121,8 +152,12 @@ def rescore(source, target, scenarios):
     by_id = {s["id"]: s for s in scenarios}
     for r in data["results"]:
         old = r["status"]
-        r.pop("diagnosis", None)      # it was made with the old checks
-        r.update(score(by_id[r["scenario"]], r))
+        scenario = by_id[r["scenario"]]
+        r.update(score(scenario, r))
+        for again in r.get("replays", []):
+            again.update(score(scenario, again))
+        if r.pop("diagnosis", None) and r["status"] == "fail":
+            r["diagnosis"] = diagnose_again(r)
         failed = [name for name, ok in r["checks"].items() if not ok]
         print(f"{old:5} -> {r['status']:5} {r['scenario']} {failed or ''}".rstrip())
     data.update(checks_version=CHECKS_VERSION, rescored=True)
@@ -182,6 +217,8 @@ def main():
              "results": results}, ensure_ascii=False, indent=1), encoding="utf-8")
         part.replace(out)
         last = results[-1]
+        if last.get("replays") and "diagnosis" not in last:
+            return      # only a replay was added
         if "diagnosis" in last:
             print(f"      fault: {last['diagnosis']['fault']}", flush=True)
         else:
