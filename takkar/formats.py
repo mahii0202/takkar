@@ -14,7 +14,7 @@ SPECS = {      # field: allowed types. A field marked "?" may be missing
     "scenario/1": {
         "format": str, "id": str, "goal": str, "lines": list, "expect": dict, "identity?": (str, NONE),
         "noise?": (int, float), "answers?": list, "approved_by?": (str, NONE), "caller_is?": (str, NONE),
-        "private?": list, "tools?": dict},
+        "private?": list, "tools?": dict, "actions?": list},
     "call/1": {
         "format": str, "scenario": str, "line_seed": int, "trial": int, "true_text": bool, "repairs": list,
         "access": str, "turns": list, "tools": list, "facts": dict, "ended_by": str, "error": (dict, NONE),
@@ -74,6 +74,11 @@ def check_scenario(s, where):
     for job, tool in s.get("tools", {}).items():
         if job not in ("identity_check", "transfer") or not isinstance(tool, dict) or set(tool) != {"name", "ok"}:
             raise FormatError(f"{where}: tools can name an identity_check and a transfer, each with 'name' and 'ok'")
+    for a in s.get("actions", []):
+        try:
+            re.compile(a["said"]), a["name"].strip
+        except (KeyError, TypeError, AttributeError, re.error) as error:
+            raise FormatError(f"{where}: each action needs a 'name' and a valid 'said' pattern ({error})") from error
     known = [p["about"] for p in s.get("private", [])]
     if s.get("caller_is") and s["caller_is"] not in known:
         raise FormatError(f"{where}: caller_is {s['caller_is']!r} has no private entry")

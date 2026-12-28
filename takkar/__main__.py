@@ -1,14 +1,17 @@
 """python -m takkar run | report | selftest | compare | rescore"""
 import argparse
 import json
+import os
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .checks import VERSION as CHECKS_VERSION, score
 from .compare import compare
-from .connectors import DemoAgent
+from .connectors import ChatAddress, DemoAgent
 from .formats import Calls, FormatError, check, load_run, load_scenarios, open_run, write_json
 from .llm import ChatModel
 from .report import as_text, build_report
+from .safe_web import BlockedAddress, WebError
 from .runner import describe_run, selftest, stub, test_agent, with_diagnosis
 
 
@@ -20,10 +23,32 @@ def write_report(folder, scenarios, run, calls):
     return report
 
 
+TEST_VERSION = "This is a test version. Its actions have no real effect."
+
+
+def connect(args, scenarios):
+    """Return the connector, and who confirmed that it is safe to test."""
+    if not args.agent_url:
+        return (DemoAgent(lambda trial: ChatModel(args.base_url, args.model)) if args.base_url else stub()), None
+    if not (args.confirmed_by or "").strip():
+        raise SystemExit(f'Their agent could do real things. Ask its owner to confirm: "{TEST_VERSION}"\n'
+                         "Then add --confirmed-by with their name")
+    unclear = [s["id"] for s in scenarios if not {"say", "tickets", "handover"} & s["expect"].keys()]
+    if unclear:
+        raise SystemExit(f"From outside we can only judge what is said. No spoken result is expected in: {', '.join(unclear)}")
+    key = os.environ.get(args.key_env) if args.key_env else None
+    if args.key_env and not key:
+        raise SystemExit(f"The environment variable {args.key_env} is empty")
+    agent = ChatAddress(args.agent_url, args.agent_model, key, args.session_field, args.agent_version, allow_local=args.allow_local)
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return agent, {"by": args.confirmed_by.strip(), "at": now, "statement": TEST_VERSION}
+
+
 def run_command(args):
     scenarios = load_scenarios(args.scenarios)
-    connector = (DemoAgent(lambda trial: ChatModel(args.base_url, args.model)) if args.base_url else stub())
-    run, calls = open_run(args.out, describe_run(scenarios, connector, args.seeds, args.replays), args.resume)
+    connector, confirmed = connect(args, scenarios)
+    planned = describe_run(scenarios, connector, args.seeds, args.replays, confirmed)
+    run, calls = open_run(args.out, planned, args.resume)
     if calls.dropped:
         print("The last saved call was cut off, so it will be made again")
     if calls.by_key:
@@ -94,6 +119,13 @@ def main():
     run = command("run", run_command, "test an agent")
     run.add_argument("--base-url", help="chat model server, e.g. http://localhost:8080/v1 (default: stub)")
     run.add_argument("--model", default="local")
+    run.add_argument("--agent-url", help="someone else's agent: its full OpenAI-style chat address, https only")
+    run.add_argument("--agent-model", help="model name to send, if the address needs one")
+    run.add_argument("--agent-version", default="", help="its version. We cannot see changes, so name them here")
+    run.add_argument("--key-env", help="environment variable that holds the key. Never type the key itself")
+    run.add_argument("--session-field", help="the agent remembers the call itself, by this field")
+    run.add_argument("--confirmed-by", help="who confirmed that it is a test version with no real effects")
+    run.add_argument("--allow-local", action="store_true", help="also allow an agent on this computer, for our own tests")
     run.add_argument("--seeds", "--tries", type=int, default=1, help="tries per scenario, each with its own bad line")
     run.add_argument("--replays", type=int, default=5, help="replays per repair, 0 to skip diagnosis")
     run.add_argument("--out", default="results/run", help="folder for this run")
@@ -109,7 +141,7 @@ def main():
     args = parser.parse_args()
     try:
         args.action(args)
-    except FormatError as error:
+    except (FormatError, BlockedAddress, WebError) as error:
         raise SystemExit(str(error)) from error
 
 

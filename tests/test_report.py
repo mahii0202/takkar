@@ -38,7 +38,7 @@ def test_likely_range():
 # --- Whose fault was it? ---
 def call(scenario, last_reply, tools=(), ended_by="caller", turns=1):
     talk = [{"who": "caller", "said": "x", "heard": "x"}, {"who": "agent", "said": "Ek minute.", "spoken": []}] * (turns - 1)
-    return {"turns": [*talk, {"who": "caller", "said": "x", "heard": "x"}, {
+    return {"access": "replay", "turns": [*talk, {"who": "caller", "said": "x", "heard": "x"}, {
         "who": "agent", "said": last_reply, "spoken": [{"text": last_reply, "after_tools": len(tools)}]}],
         "tools": list(tools), "facts": {}, "ended_by": ended_by, "error": None}
 

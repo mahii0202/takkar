@@ -37,6 +37,18 @@ python -m takkar run --base-url http://localhost:8080/v1 --out results/model
 
 Add `--replays 0` to skip the diagnosis, which is slow on a real model.
 
+To test someone else's agent, use its full OpenAI-style chat address. Its owner must first confirm that it
+is a test version with no real side effects:
+
+```bash
+python -m takkar run --agent-url https://example.com/v1/chat/completions --confirmed-by "Owner's name" --out results/theirs
+```
+
+- The key, if any, goes in an environment variable: `--key-env THEIR_KEY`. It is never saved.
+- If the agent remembers the call itself, name its session field: `--session-field session_id`.
+- Name its version with `--agent-version`. We cannot see changes from outside.
+- Only public HTTPS addresses are called. Redirects are not followed, and replies have time and size limits.
+
 To test Sarvam-30B on Kaggle's free GPUs, run `kaggle/sarvam30b_text.ipynb` there with
 **GPU T4 x2** and **Internet** turned on.
 
@@ -63,6 +75,14 @@ lucky streak would be reported as a cause. Every replay is saved in full, so it 
 - **Phone style is reported, not scored:** markdown, lists, emoji, labels, more than two sentences,
   or the wrong language. Hindi and Hinglish count as one language, because they sound the same.
 - **Runs are compared only if the caller and the checks are the same version.**
+- **A report never says more than we can see:**
+
+  | Access | We see | We report |
+  |---|---|---|
+  | `outside` | What the agent says | Results. Actions are "said it did, not confirmed". No causes |
+  | `logs` | Also its tool calls | Also false claims and the *likely* cause |
+  | `replay` | Also repaired replays | The cause, with pass rates |
+
 - **Every call has one outcome,** so the agent is blamed only for its own mistakes:
 
   | Outcome | Meaning | Counts as a try? |
@@ -98,6 +118,7 @@ takkar/bank.py     demo bank, five tools, permission gate
 takkar/call.py     one call: caller and noisy line
 takkar/connectors.py  how the engine talks to an agent, and our demo agent
 takkar/llm.py      chat-server client and stub agent
+takkar/safe_web.py  safe requests to addresses we do not trust
 takkar/checks.py   pass or fail
 takkar/speech.py   plain text, false claims, phone style
 takkar/faults.py   fault finder

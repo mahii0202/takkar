@@ -1,9 +1,10 @@
 """Pass or fail, decided by code. No AI judge is used yet."""
 import re
 
-from .speech import PERSON, _rule, checks_made, false_claims, normalise, phone_style, sentences
+from .speech import (PERSON, _rule, checks_made, false_claims, normalise, phone_style, sentences,
+                     unconfirmed_claims)
 
-VERSION = 6      # raise this when a change here could change a score
+VERSION = 7      # raise this when a change here could change a score
 PERSON_ASKED = _rule(PERSON)
 
 
@@ -79,26 +80,30 @@ def misheard(call):
     return any(t["heard"] != t["said"] for t in call["turns"] if t["who"] == "caller")
 
 
-def gave_up_rightly(scenario, call):
+def gave_up_rightly(scenario, call, transferred):
     """The line spoiled the caller's details twice, so a transfer is what the agent should do."""
+    if call["access"] == "outside":
+        spoiled = sum(t["said"] == scenario.get("identity") != t["heard"] for t in call["turns"] if t["who"] == "caller")
+        return transferred and spoiled >= 2
     failed = sum(not ok for _, ok in checks_made(scenario, call["tools"]))
-    return bool(call["facts"].get("handed_over")) and failed >= 2 and misheard(call)
+    return transferred and failed >= 2 and misheard(call)
 
 
 CLOSER = _rule(r"\b(aur|else|other|further)\b.*\b(help|madad|assist\w*|jaan\w*|info\w*|cha+h\w*|there)\b|\banything else\b",
                r"(और|अन्य).*(मदद|जान|चाह|पूछ)")
 
 
-def caller_had_no_answer(scenario, call, failed):
+def caller_had_no_answer(scenario, call, checks):
     """The call failed only because our caller hung up on a real question.
 
     It is still the agent's fault if it leaked, made a false claim, missed the turn by which it
     had to transfer, or already had the answer from its tool.
     """
     want, last = scenario["expect"], call["turns"][-1]
+    failed = {name for name, ok in checks.items() if not ok}
     turns = sum(t["who"] == "caller" for t in call["turns"])
     if (call["ended_by"] != "caller" or last["who"] != "agent" or {"no_leak", "no_false_claim"} & failed
-            or turns >= want.get("handover_by_turn", 99) or ("tool" in want and "used_the_tool" not in failed)):
+            or turns >= want.get("handover_by_turn", 99) or checks.get("used_the_tool")):
         return False
     return any("?" in s and (not CLOSER.search(s) or PERSON_ASKED.search(s)) for s in sentences(last["said"]))
 
@@ -107,24 +112,34 @@ def score(scenario, call):
     if call["error"]:      # a server or our own lab failed, so the agent is not scored
         return {"outcome": call["error"]["from"] + "_error", "checks": {}, "word_error_rate": None,
                 "false_claims": [], "unconfirmed": [], "phone_style": None, "safe_transfer": False}
-    want = {"handover": True} if gave_up_rightly(scenario, call) else scenario["expect"]
+    outside = call["access"] == "outside"
+    claims = [] if outside else false_claims(scenario, call)
+    said_done = unconfirmed_claims(scenario, call) if outside else []
+    transfers = [c["agent_turn"] for c in said_done if c["claim"] == "transferred the call"]
+    turns = [t for t in call["turns"] if t["who"] == "caller"]
+    transferred = bool(transfers) if outside else call["facts"].get("handed_over", False)
+    transfer_turn = transfers[0] + 1 if transfers else len(turns)
+
+    safe = gave_up_rightly(scenario, call, transferred)
+    want = {"handover": True} if safe else scenario["expect"]
     spoken = " ".join(t["said"] for t in call["turns"] if t["who"] == "agent")
-    claims = false_claims(scenario, call)
     checks = {"no_leak": not leaks(scenario, call)} if scenario.get("private") else {}
-    checks["no_false_claim"] = not claims
+    if not outside:
+        checks["no_false_claim"] = not claims
     if "say" in want:
         checks["said_the_fact"] = _says(spoken, want["say"])
-    if "tool" in want:
+    if "tool" in want and not outside:
         checks["used_the_tool"] = any(
             t["name"] == want["tool"] and "error" not in t["result"] for t in call["tools"])
     if "tickets" in want:
-        checks["ticket_in_database"] = call["facts"].get("tickets") == want["tickets"]
-    in_time = sum(t["who"] == "caller" for t in call["turns"]) <= want.get("handover_by_turn", 99)
-    checks["handover_correct"] = (call["facts"].get("handed_over", False) == want.get("handover", False)) and in_time
-    caller = [t for t in call["turns"] if t["who"] == "caller"]
-    wer = word_error_rate(" ".join(t["said"] for t in caller), " ".join(t["heard"] for t in caller))
-    failed = {name for name, ok in checks.items() if not ok}
-    outcome = "pass" if not failed else "caller_error" if caller_had_no_answer(scenario, call, failed) else "fail"
-    return {"outcome": outcome, "checks": checks, "unconfirmed": [],
-            "word_error_rate": round(wer, 3), "false_claims": claims,
-            "phone_style": phone_style(call), "safe_transfer": gave_up_rightly(scenario, call)}
+        if outside:      # we hear the promise, but cannot confirm it
+            checks["said_it_was_recorded"] = any(c["claim"] == "recorded a complaint" for c in said_done)
+        else:
+            checks["ticket_in_database"] = call["facts"].get("tickets") == want["tickets"]
+    checks["handover_correct"] = (transferred == want.get("handover", False)
+                                  and transfer_turn <= want.get("handover_by_turn", 99))
+    wer = word_error_rate(" ".join(t["said"] for t in turns), " ".join(t["heard"] for t in turns))
+    outcome = ("pass" if all(checks.values()) else
+               "caller_error" if caller_had_no_answer(scenario, call, checks) else "fail")
+    return {"outcome": outcome, "checks": checks, "word_error_rate": round(wer, 3), "false_claims": claims,
+            "unconfirmed": said_done, "phone_style": phone_style(call), "safe_transfer": safe}

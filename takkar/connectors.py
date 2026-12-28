@@ -9,10 +9,14 @@ connector.access   "outside" (we see only text), "logs" (also tool calls) or "re
 connector.repairs  the stages it can repair in a replay, such as ("tools",)
 """
 import json
+import time
+import uuid
 from dataclasses import dataclass, field
+from urllib.parse import urlsplit
 
 from .bank import CUSTOMERS, Bank, tool_schemas
 from .llm import ServerError
+from .safe_web import BlockedAddress, WebError, check_address, post
 
 PROMPT = """You are a phone assistant for a bank's loan customers.
 Reply in the caller's language (Hindi, Hinglish or English), in one or two short sentences.
@@ -97,3 +101,70 @@ class DemoSession:
 
     def close(self):
         return {"tickets": self.bank.ticket_count(), "handed_over": self.bank.handed_over}
+
+
+class ChatAddress:
+    """Someone else's agent, behind an OpenAI-style chat address. We see only what it says.
+
+    Its prompt and tools are its own. By default we send the whole conversation each time.
+    With session_field, the agent remembers the call itself: we send only the new message, and
+    that field holds the session id. If the agent replies with its own id, we use that one.
+    """
+    access, repairs = "outside", ()
+
+    def __init__(self, url, model=None, key=None, session_field=None, version="", seconds=60, allow_local=False):
+        check_address(url, allow_local)      # refuse a bad address before the run starts
+        self.url, self.model, self.key, self.session_field = url, model, key, session_field
+        self.version, self.seconds, self.allow_local = version, seconds, allow_local
+
+    def describe(self):
+        """Never includes the key, or anything after "?" in the address, which could hold one."""
+        parts = urlsplit(self.url)
+        return {"name": self.version or parts.hostname, "address": f"{parts.scheme}://{parts.netloc}{parts.path}",
+                "model": self.model, "version": self.version, "memory": self.session_field or "we send the whole call"}
+
+    def open(self, call_id, trial=0, repairs=()):
+        return ChatSession(self)
+
+
+class ChatSession:
+    def __init__(self, agent):
+        self.agent, self.messages, self.id = agent, [], str(uuid.uuid4())
+
+    def send(self, text):
+        agent, new = self.agent, {"role": "user", "content": text}
+        self.messages.append(new)
+        body = {"messages": [new] if agent.session_field else self.messages, "stream": False}
+        if agent.model:
+            body["model"] = agent.model
+        if agent.session_field:
+            body[agent.session_field] = self.id
+        headers = {"Content-Type": "application/json"}
+        if agent.key:
+            headers["Authorization"] = f"Bearer {agent.key}"
+        started = time.perf_counter()
+        try:
+            data = json.loads(post(agent.url, json.dumps(body).encode(), headers, agent.seconds, allow_local=agent.allow_local))
+            said = self._read(data)
+        except (WebError, BlockedAddress) as error:
+            return Reply(error=str(error))
+        except (ValueError, LookupError, TypeError, AttributeError):
+            return Reply(error="the reply is not in the OpenAI chat format")
+        self.messages.append({"role": "assistant", "content": said})
+        if agent.key:
+            said = said.replace(agent.key, "[key removed]")
+        return Reply(spoken=[{"text": said, "after_tools": 0}] if said else [], seconds=time.perf_counter() - started)
+
+    def _read(self, data):
+        message = data["choices"][0]["message"]
+        said = message.get("content") or ""
+        if isinstance(said, list):      # some servers send the text in parts
+            said = " ".join(part["text"] for part in said if part.get("type") == "text")
+        if message.get("tool_calls") and not said:
+            raise WebError("it asked us to run its tools, so this is a model and not a whole agent")
+        if self.agent.session_field and data.get(self.agent.session_field):
+            self.id = data[self.agent.session_field]
+        return said.strip()
+
+    def close(self):
+        return {}      # from outside, we cannot see what really happened

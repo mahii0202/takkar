@@ -87,5 +87,5 @@ def run_call(scenario, connector, line_seed=0, trial=0, true_text=False, repairs
             ended_by = "caller"
             break
 
-    return {"turns": turns, "tools": tool_log, "facts": session.close(), "ended_by": ended_by,
+    return {"access": connector.access, "turns": turns, "tools": tool_log, "facts": session.close(), "ended_by": ended_by,
             "error": {"from": "their", "detail": failure} if failure else None}

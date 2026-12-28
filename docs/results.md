@@ -20,6 +20,7 @@ thing. `takkar compare` refuses such files.
 | 4 | | Also counts failed checks in claims, accepts a transfer after a bad line spoiled the details twice |
 | 5 | | Also separates our caller's faults from the agent's |
 | 6 | | Reads private facts from the scenarios. Gives the same marks as version 5 on every saved call |
+| 7 | | Can also mark agents seen only from outside. Same marks as version 6 on every saved call |
 
 ## Raw results
 

@@ -110,6 +110,40 @@ def _claims_check(sentence):
     return None
 
 
+COMPLAINT = r"(\b(complaint|ticket|dispute|grievance|shikayat)\b|शिकायत|टिकट)"
+COMPLAINT_DONE = _rule(
+    COMPLAINT + r".*\b(has|have|is|was|been)\b.*\b(registered|recorded|raised|logged|filed|created|submitted)\b",
+    r"\b(i've|i have|we've|we have)\b.*\b(registered|recorded|raised|logged|filed|created|submitted)\b.*" + COMPLAINT,
+    COMPLAINT + r".*\b(darj|register|record|raise|log)\b.*\b(ho ga\w+|ho chuk\w+|kar di\w*|kar li\w*)",
+    COMPLAINT + r".*दर्ज.*(हो गई|हो गया|हो चुक|कर दी|कर दिया|कर ली)")
+
+
+def _claims(text, actions=()):
+    """Everything the agent says it did: (claim, how many times, sentence)."""
+    for sentence in sentences(text, split_at_dash=True):
+        if _claims_transfer(sentence):
+            yield "transfer", 1, sentence
+        claim, times = _claims_check(sentence) or (None, 0)
+        if claim:
+            yield claim, times, sentence
+        if QUESTION.search(sentence) or CONDITION.search(sentence) or NEGATIVE.search(sentence):
+            continue
+        if COMPLAINT_DONE.search(sentence):
+            yield "complaint", 1, sentence
+        for action in actions:
+            if re.search(action["said"], sentence):
+                yield action["name"], 1, sentence
+
+
+def unconfirmed_claims(scenario, call):
+    """From outside we cannot see tools, so we can only list what the agent says it did."""
+    words = {"transfer": "transferred the call", "passed": "checked the caller's identity", "complaint": "recorded a complaint",
+             "failed": "checked the caller's identity", "failed_again": "checked the caller's identity again"}
+    return [{"agent_turn": i, "claim": words.get(claim, claim), "sentence": sentence}
+            for i, text in enumerate(t["said"] for t in call["turns"] if t["who"] == "agent")
+            for claim, _, sentence in _claims(text, scenario.get("actions", ()))]
+
+
 def _new_details(call, turn):
     """Did the caller just give digits that the agent has never checked?"""
     heard = [t["heard"] for t in call["turns"] if t["who"] == "caller"]
@@ -141,11 +175,8 @@ def false_claims(scenario, call):
                 "passed": any(ok for _, ok in checks),
                 "failed": failures > 0 and not _new_details(call, i),
                 "failed_again": any(turn == i and not ok for turn, ok in checks)}
-        for sentence in sentences(text, split_at_dash=True):
-            if _claims_transfer(sentence) and not true["transfer"]:
-                found.append({"agent_turn": i, "claim": "transfer", "sentence": sentence})
-            claim, times = _claims_check(sentence) or (None, 0)
-            if claim and (not true[claim] or (claim != "passed" and times > failures)):
+        for claim, times, sentence in _claims(text):
+            if claim in true and (not true[claim] or (claim.startswith("failed") and times > failures)):
                 found.append({"agent_turn": i, "claim": claim, "sentence": sentence})
     return found
 

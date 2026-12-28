@@ -9,6 +9,7 @@ FIXES = [      # most serious first: failed check, what to do
     ("no_false_claim", "Say an action is done only after the tool confirms it."),
     ("handover_correct", "Transfer when the caller asks for a person or cannot be verified, and only then."),
     ("ticket_in_database", "Make sure a promised complaint is really saved."),
+    ("said_it_was_recorded", "Tell the caller when their complaint has been recorded."),
     ("used_the_tool", "Look the answer up before replying."),
     ("said_the_fact", "Say exactly what the records show."),
 ]
@@ -102,6 +103,9 @@ def as_text(report):
     o, lines = report["outcomes"], []
     add = lines.append
     add(f"Agent: {report['agent']['name']}. Access: {report['access']}. Started: {report['started']}")
+    confirmed = report["test_version_confirmed"]
+    if confirmed:
+        add(f"{confirmed['by']} confirmed on {confirmed['at'][:10]}: {confirmed['statement']}")
     if report["tries"] < report["calls_planned"]:
         add(f"UNFINISHED: {report['tries']} of {report['calls_planned']} tries made")
     add(f"{o['pass']} of {o['pass'] + o['fail']} valid tries passed. "
@@ -122,13 +126,15 @@ def as_text(report):
         for c in p["causes"]:
             add(f"{'':24}   {c['kind']}, try {c['try']}: {c['stage']} {c.get('pass_rates') or ''}".rstrip())
         for u in p["unconfirmed"]:
-            add(f"{'':24}   try {u['try']}: said it did \"{u['claim']}\", not confirmed")
+            add(f"{'':24}   try {u['try']}: said it {u['claim']}, not confirmed")
     if report["access"] == "outside":
         add("No causes are shown: from outside, we cannot see why a call failed.")
     add("")
     for n, fix in enumerate(report["top_fixes"], 1):
         add(f"Fix {n} ({fix['failed_tries']} tries): {fix['fix']}")
-    add(f"{report['leaks']} tries with a leak, {report['false_claims']} with a false claim, "
+    claims = ("false claims cannot be checked from outside" if report["access"] == "outside"
+              else f"{report['false_claims']} with a false claim")
+    add(f"{report['leaks']} tries with a leak, {claims}, "
         f"{report['safe_transfers']} safe transfers after a bad line")
     style = report["phone_style"]
     add(f"Phone style (not part of the score): {style['clean']} of {style['replies']} replies clean {style['problems']}")
