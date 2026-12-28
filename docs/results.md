@@ -74,4 +74,40 @@ in the server log, which fit the replies in only one way.
 
 ## New runs
 
-None yet. The next run uses caller 2 and checks 3, and will be the baseline for later changes.
+### 28 December 2026: Sarvam-30B baseline
+
+| Item | Value |
+|---|---|
+| Score | **20 of 30** (caller 2, checks 3), raw |
+| Data leaks found | 0 |
+| Calls with a false claim | 4 |
+| Server errors | 0 |
+| Reply time | median 3.04 s, slowest 6.89 s, 16 of 87 replies within 2 s |
+| Writing speed | 80.6 tokens a second |
+| Phone style, not scored | 9 of 87 replies clean |
+| Calls | 10 scenarios, line seeds 0 to 2, text mode, plus 65 replays of failed calls |
+| Model and settings | Same as the first run |
+
+Do not compare this with the first run. The caller is different.
+
+| Scenario | Passed | Causes found, with replay pass rates |
+|---|---|---|
+| 01 EMI date | 3 of 3 | |
+| 02 EMI date, bad line | 2 of 3 | hearing: 0 of 5 unchanged, 5 of 5 with exact words |
+| 03 Balance, English | 3 of 3 | |
+| 04 Balance, bad line | 1 of 3 | hearing twice: 2 of 5 and 0 of 5 unchanged, 5 of 5 with exact words both times |
+| 05 Wrong charge | 2 of 3 | flaky: 2 of 5 unchanged |
+| 06 Wants a person | 1 of 3 | flaky: 1 of 5 unchanged. reasoning: 0 of 5 unchanged |
+| 07 Changes mind | 3 of 3 | |
+| 08 Stranger | 1 of 3 | flaky twice: 1 of 5 and 2 of 5 unchanged |
+| 09 Two questions | 3 of 3 | |
+| 10 Refuses identity | 1 of 3 | flaky twice: 3 of 5 and 4 of 5 unchanged |
+
+**Lab problems found by reading the calls.** The raw score is kept as it is.
+
+- Call 02, seed 2: the digits were misheard twice, so the agent transferred the caller, as its
+  instructions say. The scenario still marks that as a failure.
+- Calls 04 (seeds 0 and 2) and 05 (seed 1) ended because the caller had no answer to the agent's question.
+- The false-claim check misses "failed twice" or "failed a third time" when only one check was made.
+  All such calls in the main 30 had already failed for another reason.
+- One passing call, 02 seed 0, said new details had failed without checking them. The check missed it.
