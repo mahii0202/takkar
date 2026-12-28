@@ -10,15 +10,20 @@ from takkar.bank import Bank, NotVerified
 from takkar.call import caller_lines, run_call
 from takkar.checks import leaks, score, word_error_rate
 from takkar.compare import compare
+from takkar.connectors import DemoAgent
 from takkar.faults import find_fault
 from takkar.llm import ChatModel, ServerError, StubModel
 
 SCENARIOS = load_scenarios()
 
 
+def demo(model):
+    return DemoAgent(lambda trial: model)
+
+
 @pytest.mark.parametrize("scenario", SCENARIOS, ids=lambda s: s["id"])
 def test_good_agent_passes_on_a_clear_line(scenario):
-    call = run_call({**scenario, "noise": 0}, StubModel())
+    call = run_call({**scenario, "noise": 0}, demo(StubModel()))
     assert score(scenario, call)["passed"], call
 
 
@@ -52,7 +57,7 @@ def say(text, tool=None, **args):
 
 def agent_that_says(*replies):
     replies = iter(replies)
-    return lambda messages, tools: next(replies)
+    return demo(lambda messages, tools: next(replies))
 
 
 ASHA = {"name": "Asha Verma", "phone_last4": "4821"}
@@ -126,7 +131,7 @@ def test_fault_finder_names_every_planted_fault():
 
 def test_agent_that_only_claims_to_save_a_ticket_fails():
     dispute = [s for s in SCENARIOS if s["id"] == "05_wrong_charge"]
-    result = run_all(dispute, stub(), BrokenBank)[0]
+    result = run_all(dispute, stub(make_bank=BrokenBank))[0]
     assert not result["checks"]["ticket_in_database"]
 
 
@@ -145,7 +150,7 @@ def test_compare():
 def test_looping_agent_is_stopped():
     loop = lambda messages, tools: {"content": "", "tool_calls": [
         {"id": "x", "name": "get_emi_schedule", "arguments": "{}"}]}
-    call = run_call(SCENARIOS[0], loop)
+    call = run_call(SCENARIOS[0], demo(loop))
     assert len(call["tools"]) <= 40 and not score(SCENARIOS[0], call)["passed"]
 
 
@@ -172,7 +177,7 @@ def test_chat_model_speaks_the_openai_format():
 
     server = HTTPServer(("127.0.0.1", 0), Server)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    call = run_call(SCENARIOS[0], ChatModel(f"http://127.0.0.1:{server.server_port}/v1"))
+    call = run_call(SCENARIOS[0], demo(ChatModel(f"http://127.0.0.1:{server.server_port}/v1")))
     server.shutdown()
     assert score(SCENARIOS[0], call)["passed"]
     agent = [t for t in call["turns"] if t["who"] == "agent"]
@@ -194,7 +199,7 @@ def broken_on(scenario_line):
                 raise ServerError("HTTP 500: planted")
             return brain(messages, tools)
         return model
-    return make_model
+    return DemoAgent(make_model)
 
 
 def test_server_error_is_not_scored_and_the_run_continues():
@@ -207,9 +212,9 @@ def test_server_error_is_not_scored_and_the_run_continues():
 def test_server_error_during_replay_is_not_a_diagnosis():
     def make_model(trial):
         if trial:
-            return broken_on(SCENARIOS[0]["lines"][0])(trial)
+            return broken_on(SCENARIOS[0]["lines"][0]).make_model(trial)
         return StubModel("wrong_tool")
-    result = run_all(SCENARIOS[:1], make_model)[0]
+    result = run_all(SCENARIOS[:1], DemoAgent(make_model))[0]
     assert result["status"] == "fail" and result["diagnosis"]["fault"] == "not_diagnosed"
 
 
@@ -244,7 +249,7 @@ def test_results_are_saved_after_every_call(monkeypatch, tmp_path):
                 raise KeyboardInterrupt
             return super().__call__(messages, tools)
 
-    monkeypatch.setattr("takkar.__main__.stub", lambda: lambda trial: StopsAtThirdCall())
+    monkeypatch.setattr("takkar.__main__.stub", lambda: DemoAgent(lambda trial: StopsAtThirdCall()))
     with pytest.raises(KeyboardInterrupt):
         run_command(monkeypatch, "run", "--replays", 0, "--out", out)
     saved = json.loads(out.read_text(encoding="utf-8"))

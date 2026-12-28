@@ -8,6 +8,7 @@ import pytest
 
 from takkar.__main__ import BrokenBank, load_scenarios, main, stub, test_agent as run_all
 from takkar.checks import score
+from takkar.connectors import DemoAgent
 from takkar.faults import find_fault
 from takkar.llm import ServerError, StubModel
 
@@ -18,7 +19,7 @@ CLEAR, NOISY = [SCENARIOS["01_emi_date"]], [{**SCENARIOS["02_emi_date_noisy"], "
 def lucky_agent(pass_rate, seed):
     """Passes at random, whatever it hears and whatever the tools say."""
     rng = random.Random(seed)
-    return lambda trial: StubModel(None if rng.random() < pass_rate else "wrong_tool")
+    return DemoAgent(lambda trial: StubModel(None if rng.random() < pass_rate else "wrong_tool"))
 
 
 def test_unstable_agent_on_a_clear_line_is_flaky_never_hearing():
@@ -53,7 +54,7 @@ def test_repairs_that_change_nothing_are_skipped(words, tools, skipped):
 def test_real_causes_are_still_found():
     heard_wrong = run_all(NOISY, stub("never_gives_up"))[0]["diagnosis"]
     assert heard_wrong["fault"] == "hearing" and heard_wrong["pass_rates"] == {"unchanged": 0, "true_words": 1}
-    bad_bank = run_all(CLEAR, stub(), BrokenBank)[0]["diagnosis"]
+    bad_bank = run_all(CLEAR, stub(make_bank=BrokenBank))[0]["diagnosis"]
     assert bad_bank["fault"] == "tools_or_data" and bad_bank["skipped"] == ["true_words"]
 
 
@@ -72,7 +73,7 @@ def test_replay_that_hits_a_server_error_is_saved_too():
         def broken(messages, tools):
             raise ServerError("HTTP 500: planted")
         return broken if trial == 3 else StubModel("wrong_tool")
-    result = run_all(CLEAR, make_model)[0]
+    result = run_all(CLEAR, DemoAgent(make_model))[0]
     assert [r["status"] for r in result["replays"]] == ["fail", "fail", "error"]
     assert result["diagnosis"]["fault"] == "not_diagnosed"
 

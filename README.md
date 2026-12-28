@@ -80,7 +80,8 @@ lucky streak would be reported as a cause. Every replay is saved in full, so it 
 
 ```text
 takkar/bank.py     demo bank, five tools, permission gate
-takkar/call.py     one call: caller, noisy line, agent loop
+takkar/call.py     one call: caller and noisy line
+takkar/connectors.py  how the engine talks to an agent, and our demo agent
 takkar/llm.py      chat-server client and stub agent
 takkar/checks.py   pass or fail
 takkar/speech.py   plain text, false claims, phone style

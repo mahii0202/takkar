@@ -9,6 +9,7 @@ from .bank import Bank
 from .call import CALLER_VERSION, run_call
 from .checks import VERSION as CHECKS_VERSION, misheard, score
 from .compare import compare
+from .connectors import DemoAgent
 from .faults import find_fault
 from .llm import ChatModel, ServerError, StubModel
 
@@ -37,7 +38,7 @@ def diagnose(result, replay, k, tools_differ):
         return {"fault": "not_diagnosed", "error": str(error)}
 
 
-def test_agent(scenarios, make_model, make_bank=Bank, seeds=1, replays=5, save=lambda results: None):
+def test_agent(scenarios, connector, seeds=1, replays=5, save=lambda results: None):
     """Run every scenario and diagnose each failure. replays=0 skips the diagnosis.
 
     save(results) is called after every call, every replay and every diagnosis.
@@ -45,7 +46,7 @@ def test_agent(scenarios, make_model, make_bank=Bank, seeds=1, replays=5, save=l
     results = []
     for scenario in scenarios:
         for seed in range(seeds):
-            call = run_call(scenario, make_model(0), seed, make_bank=make_bank)
+            call = run_call(scenario, connector, seed)
             result = {**call, **score(scenario, call)}
             results.append(result)
             save(results)
@@ -53,13 +54,13 @@ def test_agent(scenarios, make_model, make_bank=Bank, seeds=1, replays=5, save=l
                 result["replays"] = []
 
                 def replay(trial, true_text, true_tools):
-                    again = run_call(scenario, make_model(trial + 1), seed,
-                                     true_text, true_tools, make_bank)
+                    again = run_call(scenario, connector, seed, trial + 1, true_text,
+                                     ("tools",) if true_tools else ())
                     result["replays"].append({"trial": trial, "true_text": true_text, "true_tools": true_tools,
                                               **again, **score(scenario, again)})
                     save(results)
                     return result["replays"][-1]
-                result["diagnosis"] = diagnose(result, replay, replays, make_bank is not Bank)
+                result["diagnosis"] = diagnose(result, replay, replays, "tools" in connector.repairs)
                 save(results)
     return results
 
@@ -86,7 +87,7 @@ def selftest(scenarios):
     loud = [{**s, "noise": 1} for s, r in zip(scenarios, clear) if r["passed"]]
     planted = {
         "hearing": test_agent(loud, stub("never_gives_up")),
-        "tools_or_data": test_agent(quiet, stub(), BrokenBank),
+        "tools_or_data": test_agent(quiet, stub(make_bank=BrokenBank)),
         "reasoning": test_agent(quiet, stub("wrong_tool")),
         "flaky": test_agent(quiet, stub("sometimes"), seeds=1),
     }
@@ -94,8 +95,8 @@ def selftest(scenarios):
             for truth, results in planted.items()}
 
 
-def stub(mistake=None):
-    return lambda trial: StubModel(mistake, seed=trial)
+def stub(mistake=None, make_bank=Bank):
+    return DemoAgent(lambda trial: StubModel(mistake, seed=trial), make_bank)
 
 
 def print_summary(results):
@@ -206,8 +207,8 @@ def main():
             raise SystemExit(f"Nothing failed for: {', '.join(untested)}. These faults were not tested")
         return
 
-    make_model = ((lambda trial: ChatModel(args.base_url, args.model)) if args.base_url
-                  else stub())
+    connector = (DemoAgent(lambda trial: ChatModel(args.base_url, args.model)) if args.base_url
+                 else stub())
     agent = args.model if args.base_url else "stub (fixed rules, not a real model)"
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -229,7 +230,7 @@ def main():
             label = "pass" if last["status"] == "pass" else last["status"].upper()
             print(f"{label:5} {last['scenario']}  {last['error'] or ''}".rstrip(), flush=True)
 
-    results = test_agent(scenarios, make_model, seeds=args.seeds, replays=args.replays, save=save)
+    results = test_agent(scenarios, connector, seeds=args.seeds, replays=args.replays, save=save)
     print_summary(results)
 
 

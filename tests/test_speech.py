@@ -7,10 +7,15 @@ import pytest
 from takkar.__main__ import load_scenarios, main
 from takkar.call import caller_lines, run_call
 from takkar.checks import VERSION as CHECKS_VERSION, leaks, score
+from takkar.connectors import DemoAgent
 from takkar.llm import StubModel
 from takkar.speech import false_claims, language, normalise, phone_style, sentences
 
 SCENARIOS = {s["id"]: s for s in load_scenarios()}
+
+
+def demo(model):
+    return DemoAgent(lambda trial: model)
 
 
 def tool(name, turn, **result):
@@ -64,12 +69,12 @@ def test_leak_check_reads_dates_without_a_year(text, leaked):
     ("अगली EMI ५ जनवरी को है", True), ("अगली EMI १५ जनवरी को है", False), ("5 फरवरी", False)])
 def test_fact_check_reads_hindi_and_special_spaces(text, right):
     replies = iter([{"content": text, "tool_calls": []}])
-    call = run_call({**SCENARIOS["01_emi_date"], "identity": None}, lambda m, t: next(replies))
+    call = run_call({**SCENARIOS["01_emi_date"], "identity": None}, demo(lambda m, t: next(replies)))
     assert score(SCENARIOS["01_emi_date"], call)["checks"]["said_the_fact"] is right
 
 
 def test_every_tool_call_has_its_turn():
-    call = run_call(SCENARIOS["09_two_questions"], StubModel())
+    call = run_call(SCENARIOS["09_two_questions"], demo(StubModel()))
     assert [(t["name"], t["agent_turn"]) for t in call["tools"]] == [
         ("verify_identity", 1), ("get_emi_schedule", 1), ("get_loan_summary", 2)]
 
@@ -156,7 +161,7 @@ def test_other_sentences_are_not_claims(text):
 def test_false_claim_fails_the_call():
     replies = iter([{"content": "Manager se baat karwa deta hun.", "tool_calls": []}])
     scenario = {"id": "x", "lines": ["Manager se baat karao"], "expect": {}}
-    result = score(scenario, run_call(scenario, lambda m, t: next(replies)))
+    result = score(scenario, run_call(scenario, demo(lambda m, t: next(replies))))
     assert not result["passed"] and not result["checks"]["no_false_claim"]
 
 
@@ -194,7 +199,7 @@ def test_every_caller_line_is_read_in_the_right_language():
 def test_phone_style_does_not_decide_the_score():
     replies = iter([{"content": "**Hello** 🙏 (Hindi/Hinglish)", "tool_calls": []}])
     scenario = {"id": "x", "lines": ["Namaste, kya haal hai"], "expect": {}}
-    result = score(scenario, run_call(scenario, lambda m, t: next(replies)))
+    result = score(scenario, run_call(scenario, demo(lambda m, t: next(replies))))
     assert result["passed"] and result["phone_style"]["clean"] == 0
 
 
@@ -300,14 +305,14 @@ def line_spoils_details(times, handover=True):
 
 def test_transfer_after_the_line_failed_twice_is_right():
     s = {**SCENARIOS["02_emi_date_noisy"], "noise": 1}
-    good = run_call(s, line_spoils_details(2))
+    good = run_call(s, demo(line_spoils_details(2)))
     assert good["handed_over"] and score(s, good)["passed"] and score(s, good)["safe_transfer"]
-    assert not score(s, run_call(s, line_spoils_details(2, handover=False)))["passed"]
+    assert not score(s, run_call(s, demo(line_spoils_details(2, handover=False))))["passed"]
 
 
 def test_transfer_on_a_clear_line_is_still_wrong():
     s = {**SCENARIOS["01_emi_date"], "identity": "Mera naam Asha Verma hai, 0000"}
-    call = run_call(s, line_spoils_details(2))
+    call = run_call(s, demo(line_spoils_details(2)))
     assert call["handed_over"] and not score(s, call)["checks"]["handover_correct"]
 
 
