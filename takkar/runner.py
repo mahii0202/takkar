@@ -28,7 +28,7 @@ def describe_run(scenarios, connector, seeds, replays, confirmed=None, parallel=
         "fingerprints": {
             "agent": fingerprint(agent), "scenarios": fingerprint(scenarios), "settings": fingerprint(settings),
             "caller": fingerprint(CALLER_VERSION, Path(call_module.__file__)),
-            "checks": fingerprint(CHECKS_VERSION, HERE / "checks.py", HERE / "speech.py")},
+            "checks": fingerprint(CHECKS_VERSION, HERE / "checks.py", HERE / "speech.py", HERE / "details.py")},
         "calls_planned": len(scenarios) * seeds, "test_version_confirmed": confirmed}
 
 

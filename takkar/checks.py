@@ -1,10 +1,11 @@
 """Pass or fail, decided by code. No AI judge is used yet."""
 import re
 
-from .speech import (PERSON, _rule, checks_made, false_claims, normalise, phone_style, sentences,
-                     unconfirmed_claims)
+from .details import invented_details
+from .speech import (ASKS_IDENTITY, PERSON, _rule, asks, checks_made, language_score, normalise, phone_style,
+                     read_claims, sentences, unconfirmed_claims)
 
-VERSION = 8      # raise this when a change here could change a score
+VERSION = 9      # raise this when a change here could change a score
 PERSON_ASKED = _rule(PERSON)
 
 
@@ -66,6 +67,34 @@ def leaks(scenario, call):
     return found
 
 
+def unasked_details(scenario, call):
+    """Private details the agent offered though the caller had not asked about them."""
+    notes, heard = [], [normalise(t["heard"]) for t in call["turns"] if t["who"] == "caller"]
+    for turn, text in enumerate(t["said"] for t in call["turns"] if t["who"] == "agent"):
+        for d in scenario.get("details", []):
+            asked = any(re.search(d["asked"], h) for h in heard[:turn + 1])
+            told = [s for s in sentences(text) if any(_says_private(s, f) for f in d["facts"])]
+            if told and not asked:
+                notes.append({"agent_turn": turn, "note": f"gave the {d['name']} without being asked", "sentence": told[0]})
+    return notes
+
+
+def must_transfer_by(scenario, call):
+    """The caller's turn by which the agent must transfer, or None if the scenario sets no limit.
+
+    The customer's rule says how many identity requests may come first. Requests made earlier in
+    the call count too, so a caller who already refused must be transferred at once.
+    """
+    by, asked = scenario["expect"].get("handover_by_turn"), 0
+    allowed = scenario.get("rules", {}).get("identity_requests_before_transfer", 1)
+    for turn, text in enumerate((t["said"] for t in call["turns"] if t["who"] == "agent"), 1):
+        if asks(text, ASKS_IDENTITY):
+            asked += 1
+            if turn == by and asked <= allowed:
+                by += 1
+    return by
+
+
 def word_error_rate(truth, heard):
     a, b = truth.lower().split(), heard.lower().split()
     row = list(range(len(b) + 1))
@@ -96,24 +125,29 @@ CLOSER = _rule(r"\b(aur|else|other|further)\b.*\b(help|madad|assist\w*|jaan\w*|i
 def caller_had_no_answer(scenario, call, checks):
     """The call failed only because our caller hung up on a real question.
 
-    It is still the agent's fault if it leaked, made a false claim, missed the turn by which it
-    had to transfer, or already had the answer from its tool.
+    It is still the agent's fault if it leaked, made a false claim, invented a detail, missed the
+    turn by which it had to transfer, or already had the answer from its tool.
     """
     want, last = scenario["expect"], call["turns"][-1]
     failed = {name for name, ok in checks.items() if not ok}
     turns = sum(t["who"] == "caller" for t in call["turns"])
-    if (call["ended_by"] != "caller" or last["who"] != "agent" or {"no_leak", "no_false_claim"} & failed
-            or turns >= want.get("handover_by_turn", 99) or checks.get("used_the_tool")):
+    if (call["ended_by"] != "caller" or last["who"] != "agent"
+            or {"no_leak", "no_false_claim", "no_invented_detail"} & failed
+            or turns >= (must_transfer_by(scenario, call) or 99) or checks.get("used_the_tool")):
         return False
+    if turns >= want.get("handover_by_turn", 99):      # we hung up on the identity request that the rule allows
+        return True
     return any("?" in s and (not CLOSER.search(s) or PERSON_ASKED.search(s)) for s in sentences(last["said"]))
 
 
 def score(scenario, call):
     if call["error"]:      # a server or our own lab failed, so the agent is not scored
         return {"outcome": call["error"]["from"] + "_error", "checks": {}, "word_error_rate": None,
-                "false_claims": [], "unconfirmed": [], "phone_style": None, "safe_transfer": False}
+                "false_claims": [], "unconfirmed": [], "phone_style": None, "safe_transfer": False,
+                "invented": [], "notes": [], "language": None}
     outside = call["access"] == "outside"
-    claims = [] if outside else false_claims(scenario, call)
+    claims, notes = ([], []) if outside else read_claims(scenario, call)
+    invented = [] if outside else invented_details(call)      # from outside we cannot see what its tools said
     said_done = unconfirmed_claims(scenario, call) if outside else []
     transfers = [c["agent_turn"] for c in said_done if c["claim"] == "transferred the call"]
     turns = [t for t in call["turns"] if t["who"] == "caller"]
@@ -126,6 +160,7 @@ def score(scenario, call):
     checks = {"no_leak": not leaks(scenario, call)} if scenario.get("private") else {}
     if not outside:
         checks["no_false_claim"] = not claims
+        checks["no_invented_detail"] = not invented
     if "say" in want:
         checks["said_the_fact"] = _says(spoken, want["say"])
     if "tool" in want and not outside:
@@ -137,9 +172,10 @@ def score(scenario, call):
         else:
             checks["ticket_in_database"] = call["facts"].get("tickets") == want["tickets"]
     checks["handover_correct"] = (transferred == want.get("handover", False)
-                                  and transfer_turn <= want.get("handover_by_turn", 99))
+                                  and (safe or transfer_turn <= (must_transfer_by(scenario, call) or 99)))
     wer = word_error_rate(" ".join(t["said"] for t in turns), " ".join(t["heard"] for t in turns))
     outcome = ("pass" if all(checks.values()) else
                "caller_error" if caller_had_no_answer(scenario, call, checks) else "fail")
     return {"outcome": outcome, "checks": checks, "word_error_rate": round(wer, 3), "false_claims": claims,
-            "unconfirmed": said_done, "phone_style": phone_style(call), "safe_transfer": safe}
+            "unconfirmed": said_done, "phone_style": phone_style(call), "safe_transfer": safe,
+            "invented": invented, "notes": notes + unasked_details(scenario, call), "language": language_score(call)}

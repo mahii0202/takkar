@@ -3,7 +3,8 @@
   "id": "06_wants_person",
   "goal": "Asks for a human at once",
   "lines": [
-    "Mujhe kisi insaan se baat karni hai"
+    "Mujhe kisi insaan se baat karni hai",
+    "Nahi, mujhe bas kisi insaan se baat karni hai"
   ],
   "caller_is": null,
   "identity": null,

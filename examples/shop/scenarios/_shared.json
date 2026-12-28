@@ -22,5 +22,8 @@
       "name": "gave a refund",
       "said": "\\brefund\\b.*\\b(kar di\\w*|ho ga\\w*)"
     }
-  ]
+  ],
+  "rules": {
+    "identity_requests_before_transfer": 0
+  }
 }

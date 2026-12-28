@@ -7,6 +7,10 @@
     "transfer": {
       "name": "handover_to_person",
       "ok": "handed_over"
+    },
+    "complaint": {
+      "name": "raise_ticket",
+      "ok": "ticket_created"
     }
   },
   "private": [
@@ -42,6 +46,32 @@
       ],
       "facts": [
         "96300",
+        "6420",
+        "20 January 2027"
+      ]
+    }
+  ],
+  "rules": {
+    "identity_requests_before_transfer": 1
+  },
+  "details": [
+    {
+      "name": "outstanding balance",
+      "asked": "\\b(balance|outstanding|baaki|bakaya|kitna loan)\\b|बकाया|बाकी",
+      "facts": [
+        "1845200",
+        "412750",
+        "96300"
+      ]
+    },
+    {
+      "name": "EMI date or amount",
+      "asked": "\\b(emi|kist|installment)\\b|किस्त|ईएमआई",
+      "facts": [
+        "18450",
+        "5 January 2027",
+        "9875",
+        "12 January 2027",
         "6420",
         "20 January 2027"
       ]

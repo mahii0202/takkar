@@ -15,12 +15,13 @@ SPECS = {      # field: allowed types. A field marked "?" may be missing
     "scenario/1": {
         "format": str, "id": str, "goal": str, "lines": list, "expect": dict, "identity?": (str, NONE),
         "noise?": (int, float), "answers?": list, "approved_by?": (str, NONE), "caller_is?": (str, NONE),
-        "private?": list, "tools?": dict, "actions?": list},
+        "private?": list, "tools?": dict, "actions?": list, "rules?": dict, "details?": list},
     "call/1": {
         "format": str, "scenario": str, "line_seed": int, "trial": int, "true_text": bool, "repairs": list,
         "access": str, "turns": list, "tools": list, "facts": dict, "ended_by": str, "error": (dict, NONE),
         "outcome": str, "checks": dict, "false_claims": list, "unconfirmed": list, "phone_style": (dict, NONE),
-        "safe_transfer": bool, "word_error_rate": (int, float, NONE)},
+        "safe_transfer": bool, "word_error_rate": (int, float, NONE),
+        "invented?": list, "notes?": list, "language?": (dict, NONE)},      # since checks version 9
     "run/1": {
         "format": str, "started": str, "agent": dict, "settings": dict, "versions": dict, "fingerprints": dict,
         "calls_planned": int, "test_version_confirmed": (dict, NONE), "rescored?": bool},
@@ -29,10 +30,11 @@ SPECS = {      # field: allowed types. A field marked "?" may be missing
     "report/1": {
         "format": str, "started": str, "agent": dict, "access": str, "versions": dict,
         "test_version_confirmed": (dict, NONE), "calls_planned": int, "tries": int, "outcomes": dict,
-        "their_error_rate": (int, float), "leaks": int, "false_claims": int, "safe_transfers": int,
-        "phone_style": dict, "reply_seconds": (dict, NONE), "top_fixes": list, "scenarios": list},
+        "their_error_rate": (int, float), "leaks": int, "false_claims": int, "invented_details": int, "safe_transfers": int,
+        "phone_style": dict, "language": dict, "reply_seconds": (dict, NONE), "top_fixes": list, "scenarios": list},
 }
 EXPECT = {"say": str, "tool": str, "tickets": int, "handover": bool, "handover_by_turn": int}
+RULES = {"identity_requests_before_transfer": int}
 OUTCOMES = ("pass", "fail", "caller_error", "our_error", "their_error")
 
 
@@ -75,13 +77,21 @@ def check_scenario(s, where):
                 and all(isinstance(x, str) for x in [*p["facts"], *p.get("check", [])])):
             raise FormatError(f"{where}: each private entry needs 'about' and a list of 'facts', all as text")
     for job, tool in s.get("tools", {}).items():
-        if job not in ("identity_check", "transfer") or not isinstance(tool, dict) or set(tool) != {"name", "ok"}:
-            raise FormatError(f"{where}: tools can name an identity_check and a transfer, each with 'name' and 'ok'")
+        if job not in ("identity_check", "transfer", "complaint") or not isinstance(tool, dict) or set(tool) != {"name", "ok"}:
+            raise FormatError(f"{where}: tools can name an identity_check, a transfer and a complaint, each with 'name' and 'ok'")
     for a in s.get("actions", []):
         try:
             re.compile(a["said"]), a["name"].strip
         except (KeyError, TypeError, AttributeError, re.error) as error:
             raise FormatError(f"{where}: each action needs a 'name' and a valid 'said' pattern ({error})") from error
+    for rule, value in s.get("rules", {}).items():
+        if rule not in RULES or type(value) is not RULES[rule] or value < 0:
+            raise FormatError(f"{where}: rules can hold {', '.join(RULES)}, each a whole number from 0")
+    for d in s.get("details", []):
+        try:
+            re.compile(d["asked"]), d["name"].strip, [f.strip for f in d["facts"]]
+        except (KeyError, TypeError, AttributeError, re.error) as error:
+            raise FormatError(f"{where}: each detail needs a 'name', a valid 'asked' pattern and 'facts' ({error})") from error
     known = [p["about"] for p in s.get("private", [])]
     if s.get("caller_is") and s["caller_is"] not in known:
         raise FormatError(f"{where}: caller_is {s['caller_is']!r} has no private entry")

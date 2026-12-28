@@ -76,6 +76,14 @@ lucky streak would be reported as a cause. Every replay is saved in full, so it 
 - **Success is checked in the database.** Saying "ticket created" is not enough.
 - **A claim must be true.** If the agent says it transferred the call or checked an identity, the
   tool log must agree. An offer to do so is not a claim.
+- **Every amount, date and reference number needs a source:** a tool result or the caller. An invented one
+  fails the call. It reads digits, not numbers spelled out in words.
+- **Saying "failed twice" after one check is a note, not a failure,** if the caller gave nothing new to check
+  and was transferred.
+- **Each customer sets their own rules** in `_shared.json`. `identity_requests_before_transfer` is how many times
+  the agent may ask who is calling before it transfers someone who wants a person. The default is 1.
+- **Private details that nobody asked for are noted,** if `details` in `_shared.json` says which words ask for them.
+- **Language has its own score:** how many replies were in the caller's language. It never fails a call.
 - **Phone style is reported, not scored:** markdown, lists, emoji, labels, more than two sentences,
   or the wrong language. Hindi and Hinglish count as one language, because they sound the same.
 - **Runs are compared only if the caller and the checks are the same version.**
@@ -84,7 +92,7 @@ lucky streak would be reported as a cause. Every replay is saved in full, so it 
   | Access | We see | We report |
   |---|---|---|
   | `outside` | What the agent says | Results. Actions are "said it did, not confirmed". No causes |
-  | `logs` | Also its tool calls | Also false claims and the *likely* cause |
+  | `logs` | Also its tool calls | Also false claims, invented details and the *likely* cause |
   | `replay` | Also repaired replays | The cause, with pass rates |
 
 - **Every call has one outcome,** so the agent is blamed only for its own mistakes:
@@ -97,7 +105,7 @@ lucky streak would be reported as a cause. Every replay is saved in full, so it 
   | `their_error` | The agent's server failed. Reported as a reliability problem | No |
 
 - **A verdict needs at least 10 valid tries,** and is an "early result" below 20. *Can handle* is 90% or more,
-  with no leak or false claim. *Cannot handle* is 20% or less. Anything between is *unreliable*. If over 20% of
+  with no leak, false claim or invented detail. *Cannot handle* is 20% or less. Anything between is *unreliable*. If over 20% of
   tries were spoiled by our caller or our system, the report says "not enough good data".
 - **A stopped run continues only if nothing changed:** same agent, scenarios, caller, checks and settings.
 - **Files name their format and version,** and are checked on load.
@@ -124,7 +132,9 @@ takkar/connectors.py  how the engine talks to an agent, and our demo agent
 takkar/llm.py      chat-server client and stub agent
 takkar/safe_web.py  safe requests to addresses we do not trust
 takkar/checks.py   pass or fail
-takkar/speech.py   plain text, false claims, phone style
+takkar/speech.py   plain text, false claims, language, phone style
+takkar/details.py  amounts, dates and reference numbers, and their source
+takkar/label_page.py  a page to label calls by hand
 takkar/faults.py   fault finder
 takkar/formats.py  file formats, run folders, resume
 takkar/runner.py   run every scenario, diagnose failures, selftest

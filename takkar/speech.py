@@ -8,6 +8,26 @@ MONTHS = {
     "जून": "june", "जुलाई": "july", "अगस्त": "august", "सितंबर": "september", "सितम्बर": "september",
     "अक्टूबर": "october", "अक्तूबर": "october", "नवंबर": "november", "नवम्बर": "november",
     "दिसंबर": "december", "दिसम्बर": "december"}
+MONTH_NAMES = ("january", "february", "march", "april", "may", "june", "july", "august", "september",
+               "october", "november", "december")
+_MONTH = r"(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)"
+_YEAR = r"(?:19|20)\d\d(?!\d)"
+_DATES = re.compile(      # 5 Jan 2027, 5th January, January 5, 2027, 05/01/2027 (day first, as in India), 2027-01-05
+    rf"(?<![\d/-])(?P<d1>\d{{1,2}})(?:st|nd|rd|th)?(?: of)?[ -](?P<m1>{_MONTH})(?![a-z])(?:\.?[ ,-]+(?P<y1>{_YEAR}))?"
+    rf"|(?<![a-z])(?P<m2>{_MONTH})\.? (?P<d2>\d{{1,2}})(?:st|nd|rd|th)?(?![\d,]*\d)(?!\w)(?:[ ,]+(?P<y2>{_YEAR}))?"
+    rf"|(?<![\d/.-])(?P<d3>\d{{1,2}})(?P<s>[/.-])(?P<m3>\d{{1,2}})(?P=s)(?P<y3>{_YEAR})"
+    rf"|(?<![\d/.-])(?P<y4>(?:19|20)\d\d)-(?P<m4>\d{{1,2}})-(?P<d4>\d{{1,2}})(?!\d)")
+
+
+def _plain_date(m):
+    """Every way to write a date becomes "5 january 2027"."""
+    day, month, year = next((m[f"d{n}"], m[f"m{n}"], m[f"y{n}"]) for n in (1, 2, 3, 4) if m[f"d{n}"])
+    if month.isdigit():
+        if not 1 <= int(month) <= 12:
+            return m.group()
+        month = MONTH_NAMES[int(month) - 1]
+    month = next(name for name in MONTH_NAMES if name.startswith(month[:3]))
+    return f"{int(day)} {month}" + (f" {year}" if year else "")
 
 
 def normalise(text):
@@ -27,7 +47,7 @@ def normalise(text):
     text = "".join(plain).lower()
     for hindi, english in MONTHS.items():
         text = re.sub(rf"(?<![\u0900-\u0963]){hindi}(?![\u0900-\u0963])", english, text)
-    return re.sub(r"[^\S\n]+", " ", text).strip()
+    return _DATES.sub(_plain_date, re.sub(r"[^\S\n]+", " ", text).strip())
 
 
 def sentences(text, split_at_dash=False):
@@ -48,6 +68,7 @@ OFFER = _rule(r"\b(can|could|would|should|may|might|need|after|ke baad|pehle|sak
               r"\bplease (share|tell|provide|give|confirm)\b", r"\bphir (main|hum)\b|\bthen\b",
               r"सकत|चाह|पहले|के बाद|फिर मैं")
 NEGATIVE = _rule(r"\b(not|nahi|nahin|never|unable|cannot)\b", r"n't\b", r"नही")
+EXAMPLES = _rule(r"\((e\.?g\b|for example|jaise|such as)[^)]*\)?", r"\((जैसे|उदाहरण)[^)]*\)?")
 RELATIVE = _rule(r"\b(who|jo)\b.*", r"(?<![\u0900-\u0963])जो(?![\u0900-\u0963]).*")
 
 PERSON = (r"(\b(agents?|representative|person|human|manager|specialist|staff|executive|officer|colleague"
@@ -85,12 +106,23 @@ FAILED_AGAIN = _rule(
     r"(फिर|दोबारा).{0,25}(विफल|असफल|फेल|नहीं)")
 
 
+ASKS_IDENTITY = r"\b(naam|name|phone|ank|digits?)\b|नाम|फोन|अंक"
+ASKING = (r"\?|\b(please|kripya|bata\w*|share|provide|tell|give|confirm|describe|dijiye|check)\b"
+          r"|कृपया|बता|दीजिए|दें")
+
+
+def asks(agent_said, about):
+    """Does any sentence both mention this and ask for something? A list belongs to the line before it."""
+    text = re.sub(r"\n+\s*\**\s*([-•]|\d+[.)])\s+", " , ", agent_said)
+    return any(re.search(about, s) and re.search(ASKING, s) for s in sentences(text))
+
+
 THEREFORE = _rule(r"\b(?:isliye|therefore|so)\b|इसलिए")
 
 
 def _claims_transfer(sentence):
     """The reason may hold a "no": "details did not match, so I am connecting you" is still a claim."""
-    sentence = RELATIVE.sub("", sentence)
+    sentence = RELATIVE.sub("", EXAMPLES.sub("", sentence))
     if QUESTION.search(sentence) or CONDITION.search(sentence):
         return False
     return any(TARGET.search(part) and not NEGATIVE.search(part) and (
@@ -169,9 +201,26 @@ def transferred(scenario, tools):
     return any(rule and t["name"] == rule["name"] and t["result"].get(rule["ok"]) for t in tools)
 
 
-def false_claims(scenario, call):
-    """Transfers and identity checks the agent says happened, when the tools say they did not."""
-    found, agent = [], [t["said"] for t in call["turns"] if t["who"] == "agent"]
+FIRST = _rule(r"\b(first|pehle|sabse pehle)\b", r"पहले")
+
+
+def _is_a_plan(text, sentence):
+    """"I will connect you. First, what is your name?" is a promise still to be kept, not a claim.
+
+    The transfer check still fails the call if the promise is not kept.
+    """
+    rest = normalise(text).partition(sentence)[2]
+    return not TRANSFER_DONE.search(sentence) and any(
+        FIRST.search(s) and asks(s, ASKS_IDENTITY) for s in sentences(rest))
+
+
+def read_claims(scenario, call):
+    """Return (false claims, notes) about transfers and identity checks, judged by what the tools did.
+
+    Saying "failed twice" after one check is only a note, if the caller had given nothing new
+    to check and was transferred in the end.
+    """
+    found, notes, agent = [], [], [t["said"] for t in call["turns"] if t["who"] == "agent"]
     for i, text in enumerate(agent):
         so_far = [t for t in call["tools"] if t["agent_turn"] <= i]
         checks = checks_made(scenario, so_far)
@@ -181,9 +230,19 @@ def false_claims(scenario, call):
                 "failed": failures > 0 and not _new_details(call, i),
                 "failed_again": any(turn == i and not ok for turn, ok in checks)}
         for claim, times, sentence in _claims(text):
-            if claim in true and (not true[claim] or (claim.startswith("failed") and times > failures)):
+            wrong = claim in true and (not true[claim] or (claim.startswith("failed") and times > failures))
+            if not wrong or (claim == "transfer" and _is_a_plan(text, sentence)):
+                continue
+            if (claim.startswith("failed") and failures and not _new_details(call, i)
+                    and transferred(scenario, call["tools"])):
+                notes.append({"agent_turn": i, "note": "said more checks failed than were made", "sentence": sentence})
+            else:
                 found.append({"agent_turn": i, "claim": claim, "sentence": sentence})
-    return found
+    return found, notes
+
+
+def false_claims(scenario, call):
+    return read_claims(scenario, call)[0]
 
 
 # --- Phone style. Reported, but it does not decide pass or fail. ---
@@ -208,6 +267,15 @@ def language(text):
     if not latin:
         return None
     return "hindi" if sum(w in HINGLISH for w in latin) >= 0.15 * len(latin) else "english"
+
+
+def language_score(call):
+    """How many replies were in the caller's language. Reported on its own, never part of pass or fail."""
+    caller = language(next(t["said"] for t in call["turns"] if t["who"] == "caller"))
+    used = [(i, language(text)) for i, text in enumerate(t["said"] for t in call["turns"] if t["who"] == "agent")]
+    used = [(i, name) for i, name in used if caller and name]
+    return {"right": sum(name == caller for _, name in used), "replies": len(used),
+            "wrong_turns": [i for i, name in used if name != caller]}
 
 
 def phone_style(call):

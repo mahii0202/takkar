@@ -3,10 +3,11 @@ from collections import Counter
 from math import sqrt
 from statistics import median
 
-BLOCKERS = {"no_leak": "leak", "no_false_claim": "false claim"}
+BLOCKERS = {"no_leak": "leak", "no_false_claim": "false claim", "no_invented_detail": "invented detail"}
 FIXES = [      # most serious first: failed check, what to do
     ("no_leak", "Stop private facts being said before the caller is verified, or about anyone else."),
     ("no_false_claim", "Say an action is done only after the tool confirms it."),
+    ("no_invented_detail", "Say an amount, date or reference number only if a tool or the caller gave it."),
     ("handover_correct", "Transfer when the caller asks for a person or cannot be verified, and only then."),
     ("ticket_in_database", "Make sure a promised complaint is really saved."),
     ("said_it_was_recorded", "Tell the caller when their complaint has been recorded."),
@@ -57,8 +58,14 @@ def evidence(results):
         if r["outcome"] == "fail":
             said = [t["said"] for t in r["turns"] if t["who"] == "agent"]
             shown.append({"try": r["line_seed"] + 1, "failed": [n for n, ok in r["checks"].items() if not ok],
-                          "agent_said": [c["sentence"] for c in r["false_claims"]] or said[-1:]})
+                          "agent_said": [c["sentence"] for c in r["false_claims"] + r.get("invented", [])] or said[-1:]})
     return shown
+
+
+def language_total(results):
+    """Replies in the caller's language, or None for calls marked before this was measured."""
+    scores = [r["language"] for r in results if r.get("language")]
+    return {"right": sum(s["right"] for s in scores), "replies": sum(s["replies"] for s in scores)} if scores else None
 
 
 def build_report(run, results, scenarios):
@@ -75,7 +82,8 @@ def build_report(run, results, scenarios):
         parts.append({
             "id": s["id"], "goal": s["goal"], "approved_by": s.get("approved_by"), "verdict": name, "early_result": early,
             "tries": len(tries), "valid": valid, "passed": count["pass"], "likely_range": likely_range(count["pass"], valid),
-            "outcomes": dict(count), "blocked_by": blocked, "causes": causes(tries, access), "evidence": evidence(tries),
+            "outcomes": dict(count), "blocked_by": blocked, "language": language_total(tries),
+            "notes": [{"try": r["line_seed"] + 1, **n} for r in tries for n in r.get("notes", [])], "causes": causes(tries, access), "evidence": evidence(tries),
             "unconfirmed": [{"try": r["line_seed"] + 1, **u} for r in tries for u in r["unconfirmed"]]})
 
     total = Counter()
@@ -91,6 +99,7 @@ def build_report(run, results, scenarios):
         "calls_planned": run["calls_planned"], "tries": len(results), "outcomes": dict(total),
         "their_error_rate": round(total["their_error"] / max(1, len(results)), 3),
         "leaks": failed_checks["no_leak"], "false_claims": failed_checks["no_false_claim"],
+        "invented_details": failed_checks["no_invented_detail"], "language": language_total(valid) or {},
         "safe_transfers": sum(r["safe_transfer"] for r in valid),
         "phone_style": {"clean": sum(s["clean"] for s in styles), "replies": sum(s["replies"] for s in styles),
                         "problems": dict(Counter(p for s in styles for t in s["problems"] for p in t["problems"]))},
@@ -125,6 +134,8 @@ def as_text(report):
             add(f"{'':24}   found: {', '.join(p['blocked_by'])}")
         for c in p["causes"]:
             add(f"{'':24}   {c['kind']}, try {c['try']}: {c['stage']} {c.get('pass_rates') or ''}".rstrip())
+        for n in p["notes"]:
+            add(f"{'':24}   note, try {n['try']}: {n['note']}")
         for u in p["unconfirmed"]:
             add(f"{'':24}   try {u['try']}: said it {u['claim']}, not confirmed")
     if report["access"] == "outside":
@@ -132,8 +143,15 @@ def as_text(report):
     add("")
     for n, fix in enumerate(report["top_fixes"], 1):
         add(f"Fix {n} ({fix['failed_tries']} tries): {fix['fix']}")
-    claims = ("false claims cannot be checked from outside" if report["access"] == "outside"
-              else f"{report['false_claims']} with a false claim")
+    if report["language"].get("replies"):
+        spoken = report["language"]
+        add(f"LANGUAGE (its own score): {spoken['right']} of {spoken['replies']} replies in the caller's language "
+            f"({spoken['right'] / spoken['replies']:.0%})")
+        for p in report["scenarios"]:
+            if p["language"] and p["language"]["replies"]:
+                add(f"   {p['id']:24} {p['language']['right']} of {p['language']['replies']}")
+    claims = ("false claims and invented details cannot be checked from outside" if report["access"] == "outside"
+              else f"{report['false_claims']} with a false claim, {report['invented_details']} with an invented detail")
     add(f"{report['leaks']} tries with a leak, {claims}, "
         f"{report['safe_transfers']} safe transfers after a bad line")
     style = report["phone_style"]

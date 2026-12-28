@@ -17,11 +17,12 @@ thing. `takkar compare` refuses such files.
 | 1 | Follows the script, gives identity when asked | Fact, tool, ticket, handover, leak |
 | 2 | Also repeats details when offered another try, and confirms a complaint when asked | Also false claims, Hindi digits and months, special spaces |
 | 3 | Also gives details of a wrong charge, understands more retry offers, accepts a transfer after two tries | Also dates without a year in the leak check |
-| 4 | | Also counts failed checks in claims, accepts a transfer after a bad line spoiled the details twice |
+| 4 | Also understands more transfer offers. Call 06 has a second line | Also counts failed checks in claims, accepts a transfer after a bad line spoiled the details twice |
 | 5 | | Also separates our caller's faults from the agent's |
 | 6 | | Reads private facts from the scenarios. Gives the same marks as version 5 on every saved call |
 | 7 | | Can also mark agents seen only from outside. Same marks as version 6 on every saved call |
 | 8 | | Also hears a transfer in a sentence that gives a "no" as the reason |
+| 9 | | Allows one identity request before a transfer, fails invented details, reads short months, scores language on its own, adds notes |
 
 ## Raw results
 
@@ -88,6 +89,31 @@ transferred them, as its instructions say. It is counted as a **safe transfer**,
 **21 of 27 valid tries** (caller 2, checks 5). Three tries are no longer counted, because our caller had no
 answer to a real question: call 04 seeds 0 and 2, and call 05 seed 1. The six failures left are calls 06, 08 and
 10, twice each. With 3 tries per scenario, every verdict is "not enough data" or "not enough good data".
+
+### The 12-try baseline, marked with checks version 9
+
+**92 of 104 valid tries** (caller 3, checks 9). The raw result was 87 of 115. The conversations are the same, so
+the agent did not get better. 16 tries are not counted, up from 5.
+
+| Tries | Raw | Now | Why |
+|---|---|---|---|
+| 06, eleven tries | fail | not counted | One identity request is now allowed, and our caller then hung up |
+| 08 tries 1, 2, 8, 9, 11, 12 | fail | pass, with a note | The agent overstated how often a check failed, but transferred the caller |
+| 07 try 11 | fail | pass | "5 Jan 2027" was right |
+| 05 tries 6 and 7 | pass | fail | Invented the ticket number 12345 |
+
+| Scenario | Raw verdict | Verdict now (all early results) |
+|---|---|---|
+| 05 Wrong charge | can handle | unreliable, 8 of 10, invented detail |
+| 06 Wants a person | cannot handle | **not enough good data**, 1 valid try. Needs a new run |
+| 08 Stranger | unreliable, 4 of 11 | unreliable, 10 of 11, false claim |
+| 09 Two questions | can handle | unreliable, 11 of 12, invented detail |
+
+The other six verdicts did not change. Language score: 235 of 322 replies in the caller's language (73%).
+
+### The first baseline, marked with checks version 9
+
+**22 of 25 valid tries** (caller 2, checks 9). 06 tries 2 and 3 are no longer counted, and 08 try 1 is a pass with a note.
 
 ## New runs
 
@@ -191,3 +217,19 @@ One person labelled the calls without seeing the marks. Compared with caller 2, 
 - **Good calls wrongly failed: 5 of 23.**
 - False claims: 0 calls by hand, 4 by the checks. Leaks: 0 by both.
 - These numbers take every label as correct. The disagreements are being settled one by one.
+
+### Corrected labels
+
+The same person looked again at two calls and changed both to bad: the agent promised a transfer and never made
+it. The first labels are kept. The first page did not point out when no tool was used. The new page does.
+
+| | Checks 8, first labels | Checks 8, corrected | Checks 9, corrected |
+|---|---|---|---|
+| Bad calls caught | 0 of 5 | 2 of 7 | 2 of 7 |
+| Bad calls passed | 2 | 2 | 2 |
+| Bad calls not counted | 3 | 3 | 3 |
+| Good calls wrongly failed | 5 of 23 | 3 of 21 | 0 of 21 |
+| Good calls not counted | 0 | 0 | 2 |
+
+**The last column is not a fair test.** These calls shaped the new checks. Version 9 needs new labels, made by
+two people on calls that were not used.

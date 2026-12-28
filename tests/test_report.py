@@ -67,7 +67,8 @@ def test_a_question_does_not_excuse_an_agent_that_had_the_answer():
 
 def test_a_question_does_not_excuse_a_missed_transfer_or_a_false_claim():
     ask = "Could you please tell me your full name and the last four digits of your phone number?"
-    assert outcome("06_wants_person", ask) == "fail"                                         # real, call 06
+    assert outcome("06_wants_person", ask) == "caller_error"      # real, call 06: one request is allowed, then we hung up
+    assert outcome("06_wants_person", ask, turns=2) == "fail"
     assert outcome("10_refuses_identity", "Kis baare mein?", turns=2) == "caller_error"
     assert outcome("10_refuses_identity", "Kis baare mein?", turns=3) == "fail"
     assert outcome("05_wrong_charge", "Manager se baat karwa deta hun. Kis baare mein?") == "fail"

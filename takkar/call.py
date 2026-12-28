@@ -3,16 +3,15 @@ import random
 import re
 from collections import Counter
 
-from .speech import PERSON, normalise, sentences
+from .speech import ASKS_IDENTITY, PERSON, asks, normalise
 
 MAX_TURNS = 8      # caller turns in one call
-CALLER_VERSION = 3 # raise this when the caller behaves differently
+CALLER_VERSION = 4 # raise this when the caller behaves differently
 
-ASKS_IDENTITY = r"\b(naam|name|phone|ank|digits?)\b|नाम|फोन|अंक"
 OFFERS_RETRY = r"\btry\b.{0,40}\bagain\b|\b(once more|one more time|dobara|phir se|fir se|phir try|retry)\b|दोबारा|फिर से"
-OFFERS_PERSON = PERSON + r".*(\b(transfer|connect|jod|baat)|जोड|बात|कनेक्ट|ट्रांसफर)|\btransfer\b"
-ASKING = (r"\?|\b(please|kripya|bata\w*|share|provide|tell|give|confirm|describe|dijiye|check)\b"
-          r"|कृपया|बता|दीजिए|दें")
+OFFERS_PERSON = PERSON + r".*(\b(transfer|connect|jod|baat)|जोड|मिला|बात|कनेक्ट|ट्रांसफर)|\btransfer\b"
+DO_THAT = r"\b(would you like|do you want|shall i|should i)\b.{0,20}\b(do (that|so|this)|proceed|go ahead)\b|\bkya main (aisa|yeh) kar"
+
 
 def noisy_line(text, level, rng):
     """Mishear digits, the way a bad phone line does. level is 0 to 1."""
@@ -21,10 +20,10 @@ def noisy_line(text, level, rng):
                    for c in text)
 
 
-def asks(agent_said, about):
-    """Does any sentence both mention this and ask for something? A list belongs to the line before it."""
-    text = re.sub(r"\n+\s*\**\s*([-•]|\d+[.)])\s+", " , ", agent_said)
-    return any(re.search(about, s) and re.search(ASKING, s) for s in sentences(text))
+def offers_transfer(agent_said):
+    """In one sentence, or in two: "I can transfer you. Would you like me to do that?" also counts."""
+    text = normalise(agent_said)
+    return asks(agent_said, OFFERS_PERSON) or bool(re.search(OFFERS_PERSON, text) and re.search(DO_THAT, text))
 
 
 def caller_lines(scenario):
@@ -43,7 +42,7 @@ def caller_lines(scenario):
             else re.search(ASKS_IDENTITY, normalise(agent_said)))
         answer = next((a["say"] for a in scenario.get("answers", [])
                        if used[a["say"]] < 2 and asks(agent_said, a["asked"])), None)
-        if gave >= (3 if wants_identity else 2) and asks(agent_said, OFFERS_PERSON):
+        if gave >= (3 if wants_identity else 2) and offers_transfer(agent_said):
             reply = "Haan, kar dijiye"
         elif wants_identity:
             reply, gave = identity, gave + 1
