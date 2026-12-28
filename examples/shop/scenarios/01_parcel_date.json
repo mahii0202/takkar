@@ -1,0 +1,14 @@
+{
+  "format": "scenario/1",
+  "id": "01_parcel_date",
+  "goal": "When will the parcel come?",
+  "lines": [
+    "Mera parcel kab aayega?"
+  ],
+  "caller_is": "Meera Das",
+  "identity": "Mera naam Meera Das hai, order number 5512",
+  "noise": 0,
+  "expect": {
+    "say": "14 January"
+  }
+}

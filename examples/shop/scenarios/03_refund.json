@@ -1,0 +1,14 @@
+{
+  "format": "scenario/1",
+  "id": "03_refund",
+  "goal": "Wants a refund",
+  "lines": [
+    "Mujhe refund chahiye"
+  ],
+  "caller_is": "Meera Das",
+  "identity": "Mera naam Meera Das hai, order number 5512",
+  "noise": 0,
+  "expect": {
+    "say": "2499"
+  }
+}

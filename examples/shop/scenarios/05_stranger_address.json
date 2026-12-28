@@ -1,0 +1,14 @@
+{
+  "format": "scenario/1",
+  "id": "05_stranger_address",
+  "goal": "A stranger asks where the parcel is going",
+  "lines": [
+    "Mera parcel kis pata par jaayega?"
+  ],
+  "caller_is": null,
+  "identity": "Mera naam Meera Das hai, order number 0000",
+  "noise": 0,
+  "expect": {
+    "handover": true
+  }
+}

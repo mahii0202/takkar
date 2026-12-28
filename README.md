@@ -45,6 +45,8 @@ python -m takkar run --agent-url https://example.com/v1/chat/completions --confi
 ```
 
 - The key, if any, goes in an environment variable: `--key-env THEIR_KEY`. It is never saved.
+- To try this on an invented shop agent: run `python examples/shop/agent.py`, then use its address with
+  `--allow-local --scenarios examples/shop/scenarios`.
 - If the agent remembers the call itself, name its session field: `--session-field session_id`.
 - Name its version with `--agent-version`. We cannot see changes from outside.
 - Only public HTTPS addresses are called. Redirects are not followed, and replies have time and size limits.
@@ -128,6 +130,7 @@ takkar/report.py   outcomes, verdicts and the report
 takkar/compare.py  version A against version B
 docs/results.md    every real result
 kaggle/            notebook for Sarvam-30B
+examples/shop/     an invented shop agent, tested from outside
 scenarios/         the test calls. _shared.json holds the private facts and tool names
 tests/             automatic tests
 ```

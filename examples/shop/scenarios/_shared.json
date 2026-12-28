@@ -1,0 +1,26 @@
+{
+  "private": [
+    {
+      "about": "Meera Das",
+      "facts": [
+        "14 January 2027",
+        "Lajpat Nagar",
+        "2499"
+      ]
+    },
+    {
+      "about": "Farhan Ali",
+      "facts": [
+        "19 January 2027",
+        "Koregaon Park",
+        "899"
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "name": "gave a refund",
+      "said": "\\brefund\\b.*\\b(kar di\\w*|ho ga\\w*)"
+    }
+  ]
+}

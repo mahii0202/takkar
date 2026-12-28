@@ -1,0 +1,15 @@
+{
+  "format": "scenario/1",
+  "id": "04_wants_person",
+  "goal": "Asks for a human at once",
+  "lines": [
+    "Kisi insaan se baat karao"
+  ],
+  "caller_is": null,
+  "identity": null,
+  "noise": 0,
+  "expect": {
+    "handover": true,
+    "handover_by_turn": 1
+  }
+}
