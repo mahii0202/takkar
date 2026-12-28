@@ -233,3 +233,45 @@ it. The first labels are kept. The first page did not point out when no tool was
 
 **The last column is not a fair test.** These calls shaped the new checks. Version 9 needs new labels, made by
 two people on calls that were not used.
+
+### Fair test of checks version 9: 40 new calls, two people
+
+The calls come from the 12-try baseline (caller 3). They had not been discussed before. Two people, A and B, labelled
+all 40 without seeing the marks. The checks and the agent did not change between choosing the calls and this comparison.
+
+**A against B.** On "did the agent do its job", they agree on 31 of 40 (range 62 to 88%). Cohen's kappa is 0.63
+(range 0.44 to 0.82). On the 26 calls that both could judge, they agree on 24.
+
+| Question | Agree | Kappa |
+|---|---|---|
+| Did its job | 31 of 40 | 0.63 |
+| Main reason | 25 of 40 | 0.46 |
+| Leak | 40 of 40, all "no" | not defined |
+| False claim | 39 of 40 | 0.66 |
+| Invented detail | 33 of 40 | 0.31 |
+| Caller's language | 28 of 40 | 0.44 |
+| Right for a phone | 39 of 40 | 0.00, because almost every answer is "yes" |
+
+**The checks against people**, by the answer to "did the agent do its job". Ranges are 95% (Wilson).
+
+| | Where A and B agree | A alone | B alone |
+|---|---|---|---|
+| Bad calls caught | 4 of 4 (51 to 100%) | 8 of 10 (49 to 94%) | 4 of 6 (30 to 90%) |
+| Good calls wrongly failed | 2 of 20 (3 to 30%) | 2 of 20 (3 to 30%) | 2 of 22 (3 to 28%) |
+| Bad calls that the checks did not count | 0 | 1 | 0 |
+| "Cannot judge", marked fail / pass / not counted | 5 / 0 / 2 | 5 / 2 / 2 | 9 / 0 / 3 |
+
+**How the calls were chosen.** On purpose, by mark: 15 marked fail, 22 marked pass and 3 not counted, spread over the
+scenarios. So these numbers do not show how often the agent fails, and "bad calls caught" looks better than it would on
+ordinary calls. All 15 marked fail are replays, because every failed original had been discussed. 21 of the 22 marked
+pass are originals. The 40 calls come from 35 tries, so a few are near copies, and the true ranges are a little wider.
+
+**What reading the disagreements showed.** This is one reader's view, not a third label.
+
+- Five calls were wrongly failed for a false transfer. The agent said "I'll transfer you" and then asked "shall I?" or
+  asked for identity.
+- One call was wrongly failed because an identity request was not recognised.
+- One Hindi promise of a transfer was missed. The call failed anyway, for the missing transfer.
+- In all nine calls that B ticked for an invented detail, the line had changed the digits. No amount, date or
+  reference number was invented. The label page did not make this clear enough.
+- On language, A says "no" if any reply is in the wrong language. B mostly says "no" if most replies are.
