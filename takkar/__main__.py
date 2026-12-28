@@ -9,7 +9,7 @@ from .call import run_call
 from .checks import score
 from .compare import compare
 from .faults import find_fault
-from .llm import ChatModel, StubModel
+from .llm import ChatModel, ServerError, StubModel
 
 
 def load_scenarios(folder="scenarios"):
@@ -19,20 +19,30 @@ def load_scenarios(folder="scenarios"):
     return scenarios
 
 
-def test_agent(scenarios, make_model, make_bank=Bank, seeds=1, replays=5):
-    """Run every scenario, then diagnose each failure. replays=0 skips the diagnosis."""
+def test_agent(scenarios, make_model, make_bank=Bank, seeds=1, replays=5, save=lambda results: None):
+    """Run every scenario and diagnose each failure. replays=0 skips the diagnosis.
+
+    save(results) is called after every call, and again after a diagnosis.
+    """
     results = []
     for scenario in scenarios:
         for seed in range(seeds):
             call = run_call(scenario, make_model(0), seed, make_bank=make_bank)
             result = {**call, **score(scenario, call)}
-            if replays and not result["passed"]:
+            results.append(result)
+            save(results)
+            if replays and result["status"] == "fail":
                 def attempt(trial, true_text, true_tools):
                     again = run_call(scenario, make_model(trial + 1), seed,
                                      true_text, true_tools, make_bank)
+                    if again["error"]:
+                        raise ServerError(again["error"])
                     return score(scenario, again)["passed"]
-                result["diagnosis"] = find_fault(attempt, k=replays)
-            results.append(result)
+                try:
+                    result["diagnosis"] = find_fault(attempt, k=replays)
+                except ServerError as error:
+                    result["diagnosis"] = {"fault": "not_diagnosed", "error": str(error)}
+                save(results)
     return results
 
 
@@ -60,7 +70,7 @@ def selftest(scenarios):
         "reasoning": test_agent(quiet, stub("wrong_tool")),
         "flaky": test_agent(quiet, stub("sometimes"), seeds=1),
     }
-    return {truth: dict(Counter(r["diagnosis"]["fault"] for r in results if not r["passed"]))
+    return {truth: dict(Counter(r["diagnosis"]["fault"] for r in results if r["status"] == "fail"))
             for truth, results in planted.items()}
 
 
@@ -90,7 +100,10 @@ def main():
         key = lambda results: [(r["scenario"], r["line_seed"]) for r in results]
         if key(a) != key(b):
             raise SystemExit("These files do not contain the same calls")
-        print(json.dumps(compare([r["passed"] for r in a], [r["passed"] for r in b])))
+        pairs = [(x["passed"], y["passed"]) for x, y in zip(a, b)
+                 if x["passed"] is not None and y["passed"] is not None]
+        print(json.dumps({**compare([x for x, _ in pairs], [y for _, y in pairs]),
+                          "skipped_errors": len(a) - len(pairs)}))
         return
 
     scenarios = load_scenarios(args.scenarios)
@@ -104,21 +117,34 @@ def main():
 
     make_model = ((lambda trial: ChatModel(args.base_url, args.model)) if args.base_url
                   else stub())
-    results = test_agent(scenarios, make_model, seeds=args.seeds, replays=args.replays)
-    for r in results:
-        note = f"  <- {r['diagnosis']['fault']}" if "diagnosis" in r else ""
-        print(f"{'pass' if r['passed'] else 'FAIL'}  {r['scenario']}{note}")
-    passed = sum(r["passed"] for r in results)
-    leaked = sum(not r["checks"]["no_leak"] for r in results)
-    print(f"{passed} of {len(results)} passed, {leaked} with a data leak")
-    waits = sorted(t["seconds"] for r in results for t in r["turns"] if t.get("seconds"))
-    if waits:
-        print(f"reply time: middle {waits[len(waits) // 2]} s, slowest {waits[-1]} s")
+    agent = args.model if args.base_url else "stub (fixed rules, not a real model)"
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    agent = args.model if args.base_url else "stub (fixed rules, not a real model)"
-    out.write_text(json.dumps({"agent": agent, "mode": "text", "results": results},
-                              ensure_ascii=False, indent=1), encoding="utf-8")
+
+    def save(results):
+        """Write a new file, then swap it in, so a crash cannot leave half a file."""
+        part = out.with_name(out.name + ".part")
+        part.write_text(json.dumps(
+            {"agent": agent, "mode": "text", "calls_planned": len(scenarios) * args.seeds,
+             "results": results}, ensure_ascii=False, indent=1), encoding="utf-8")
+        part.replace(out)
+        last = results[-1]
+        if "diagnosis" in last:
+            print(f"      fault: {last['diagnosis']['fault']}", flush=True)
+        else:
+            label = "pass" if last["status"] == "pass" else last["status"].upper()
+            print(f"{label:5} {last['scenario']}  {last['error'] or ''}".rstrip(), flush=True)
+
+    results = test_agent(scenarios, make_model, seeds=args.seeds, replays=args.replays, save=save)
+    scored = [r for r in results if r["status"] != "error"]
+    passed = sum(r["passed"] for r in scored)
+    leaked = sum(not r["checks"]["no_leak"] for r in scored)
+    print(f"{passed} of {len(scored)} scored calls passed, {leaked} with a data leak")
+    if len(scored) < len(results):
+        print(f"{len(results) - len(scored)} calls not scored: server error")
+    waits = sorted(t["seconds"] for r in scored for t in r["turns"] if t.get("seconds"))
+    if waits:
+        print(f"reply time: middle {waits[len(waits) // 2]} s, slowest {waits[-1]} s")
 
 
 if __name__ == "__main__":

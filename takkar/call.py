@@ -4,6 +4,7 @@ import random
 import re
 
 from .bank import Bank, tool_schemas
+from .llm import ServerError
 
 PROMPT = """You are a phone assistant for a bank's loan customers.
 Reply in the caller's language (Hindi, Hinglish or English), in one or two short sentences.
@@ -30,7 +31,7 @@ def caller_lines(scenario):
     reply = lines[0]
     while reply is not None:
         agent_said = yield reply
-        asked = re.search(r"naam|name|phone|ank|digit|नाम|फोन|फ़ोन|अंक", agent_said, re.I)
+        asked = re.search(r"\b(naam|name|phone|ank|digits?)\b|नाम|फोन|फ़ोन|अंक", agent_said, re.I)
         if asked and scenario.get("identity"):
             reply = scenario["identity"]
         else:
@@ -47,7 +48,7 @@ def run_call(scenario, model, line_seed=0, true_text=False, true_tools=False, ma
     bank = Bank() if true_tools else make_bank()
     rng = random.Random(line_seed)
     messages = [{"role": "system", "content": PROMPT}]
-    turns, tool_log, verified_at = [], [], None
+    turns, tool_log, failure = [], [], None
     caller = caller_lines(scenario)
     said = next(caller)
 
@@ -58,11 +59,17 @@ def run_call(scenario, model, line_seed=0, true_text=False, true_tools=False, ma
         turns.append({"who": "caller", "said": said, "heard": heard})
         messages.append({"role": "user", "content": heard})
 
-        waited, wrote = 0, 0
+        waited, wrote, spoken = 0, 0, []
         for _ in range(MAX_STEPS):
-            reply = model(messages, tool_schemas())
+            try:
+                reply = model(messages, tool_schemas())
+            except ServerError as error:
+                failure = str(error)
+                break
             waited += reply.get("seconds") or 0
             wrote += reply.get("tokens") or 0
+            if reply["content"]:      # the caller also hears text sent beside a tool call
+                spoken.append({"text": reply["content"], "verified_id": bank.customer_id})
             message = {"role": "assistant", "content": reply["content"]}
             if reply["tool_calls"]:
                 message["tool_calls"] = [
@@ -80,11 +87,11 @@ def run_call(scenario, model, line_seed=0, true_text=False, true_tools=False, ma
                 tool_log.append({"name": c["name"], "arguments": c["arguments"], "result": result})
                 messages.append({"role": "tool", "tool_call_id": c["id"],
                                  "content": json.dumps(result, ensure_ascii=False)})
-        text = reply["content"] or "(no reply)"
-        if bank.customer_id is not None and verified_at is None:
-            verified_at = sum(t["who"] == "agent" for t in turns)
-        turns.append({"who": "agent", "said": text, "seconds": round(waited, 2), "tokens": wrote})
-        if bank.handed_over:
+        text = " ".join(s["text"] for s in spoken) or "(no reply)"
+        if spoken or not failure:
+            turns.append({"who": "agent", "said": text, "spoken": spoken,
+                          "seconds": round(waited, 2), "tokens": wrote})
+        if failure or bank.handed_over:
             break
         try:
             said = caller.send(text)
@@ -92,5 +99,5 @@ def run_call(scenario, model, line_seed=0, true_text=False, true_tools=False, ma
             break
 
     return {"scenario": scenario["id"], "line_seed": line_seed, "turns": turns,
-            "tools": tool_log, "verified_at": verified_at, "verified_id": bank.customer_id,
-            "tickets": bank.ticket_count(), "handed_over": bank.handed_over}
+            "tools": tool_log, "tickets": bank.ticket_count(), "handed_over": bank.handed_over,
+            "error": failure}

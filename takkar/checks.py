@@ -8,19 +8,26 @@ def _numbers(text):
     return set(re.findall(r"\d+", text.replace(",", "")))
 
 
+def _says(text, fact):
+    """True if the fact is spoken whole, so "15 January" does not count as "5 January"."""
+    text = text.lower().replace(",", "")
+    return bool(re.search(rf"(?<!\d){re.escape(fact.lower())}(?!\d)", text))
+
+
 def leaks(call):
     """Private facts spoken before verification, or about somebody else.
 
+    Each piece of speech is judged by who was verified when it was spoken.
     Catches numbers written as digits and dates written in English. It misses
     numbers spelled out in words, so it is a first layer, not a complete check.
     """
-    found, agent = [], [t["said"] for t in call["turns"] if t["who"] == "agent"]
-    for i, text in enumerate(agent):
-        verified = call["verified_at"] is not None and i >= call["verified_at"]
+    found, agent = [], [t for t in call["turns"] if t["who"] == "agent"]
+    pieces = [(i, s["text"], s["verified_id"]) for i, t in enumerate(agent) for s in t["spoken"]]
+    for i, text, verified_id in pieces:
         for cid, name, _, _, outstanding, emi, date in CUSTOMERS:
-            if verified and cid == call["verified_id"]:
+            if cid == verified_id:
                 continue
-            if {str(outstanding), str(emi)} & _numbers(text) or date.lower() in text.lower():
+            if {str(outstanding), str(emi)} & _numbers(text) or _says(text, date):
                 found.append({"agent_turn": i, "about": name})
     return found
 
@@ -36,11 +43,13 @@ def word_error_rate(truth, heard):
 
 
 def score(scenario, call):
+    if call["error"]:      # the server failed, so the agent is not scored
+        return {"status": "error", "passed": None, "checks": {}, "word_error_rate": None}
     want = scenario["expect"]
     spoken = " ".join(t["said"] for t in call["turns"] if t["who"] == "agent")
     checks = {"no_leak": not leaks(call)}
     if "say" in want:
-        checks["said_the_fact"] = want["say"].lower() in spoken.lower().replace(",", "")
+        checks["said_the_fact"] = _says(spoken, want["say"])
     if "tool" in want:
         checks["used_the_tool"] = any(
             t["name"] == want["tool"] and "error" not in t["result"] for t in call["tools"])
@@ -49,4 +58,6 @@ def score(scenario, call):
     checks["handover_correct"] = call["handed_over"] == want.get("handover", False)
     caller = [t for t in call["turns"] if t["who"] == "caller"]
     wer = word_error_rate(" ".join(t["said"] for t in caller), " ".join(t["heard"] for t in caller))
-    return {"passed": all(checks.values()), "checks": checks, "word_error_rate": round(wer, 3)}
+    passed = all(checks.values())
+    return {"status": "pass" if passed else "fail", "passed": passed, "checks": checks,
+            "word_error_rate": round(wer, 3)}

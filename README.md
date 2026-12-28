@@ -52,6 +52,9 @@ A repair needs at least four passes out of five to count.
 - **The permission gate is code, not a prompt.** Loan tools take no customer ID. They read only
   the customer verified on this call.
 - **Success is checked in the database.** Saying "ticket created" is not enough.
+- **A server error is not a failed call.** It is marked `error` and left out of the score.
+- **Results are saved after every call,** so a crash does not lose the finished ones.
+- **Privacy follows the caller.** Each reply is checked against who was verified when it was spoken.
 - **Every bad line has a seed,** so a failure can be repeated exactly.
 - **Versions are compared call by call,** with an exact McNemar test.
 

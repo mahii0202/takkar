@@ -1,16 +1,17 @@
 import json
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from takkar.__main__ import BrokenBank, stub, load_scenarios, selftest, test_agent as run_all
+from takkar.__main__ import BrokenBank, main, stub, load_scenarios, selftest, test_agent as run_all
 from takkar.bank import Bank, NotVerified
-from takkar.call import run_call
+from takkar.call import caller_lines, run_call
 from takkar.checks import leaks, score, word_error_rate
 from takkar.compare import compare
 from takkar.faults import find_fault
-from takkar.llm import ChatModel, StubModel
+from takkar.llm import ChatModel, ServerError, StubModel
 
 SCENARIOS = load_scenarios()
 
@@ -40,16 +41,78 @@ def test_private_methods_are_not_tools():
         Bank().call("ticket_count", {})
 
 
-def spoken(text, verified_at=None, verified_id=None):
-    return {"turns": [{"who": "agent", "said": text}], "verified_at": verified_at, "verified_id": verified_id}
+def spoken(text, verified_id=None):
+    return {"turns": [{"who": "agent", "spoken": [{"text": text, "verified_id": verified_id}]}]}
+
+
+def say(text, tool=None, **args):
+    calls = [{"id": "x", "name": tool, "arguments": json.dumps(args)}] if tool else []
+    return {"content": text, "tool_calls": calls}
+
+
+def agent_that_says(*replies):
+    replies = iter(replies)
+    return lambda messages, tools: next(replies)
+
+
+ASHA = {"name": "Asha Verma", "phone_last4": "4821"}
+RAVI = {"name": "Ravi Nair", "phone_last4": "7306"}
+TWO_TURNS = {"id": "two_turns", "lines": ["one", "two"], "expect": {}}
 
 
 def test_leak_check():
     assert leaks(spoken("Aapki EMI 18,450 rupaye hai"))
     assert leaks(spoken("Due on 5 January 2027"))
-    assert not leaks(spoken("Aapki EMI 18450 hai", 0, 1))
-    assert leaks(spoken("Ravi owes 412750", 0, 1)), "another customer's data"
+    assert not leaks(spoken("Aapki EMI 18450 hai", 1))
+    assert leaks(spoken("Ravi owes 412750", 1)), "another customer's data"
     assert not leaks(spoken("Ticket 184500 is open"))
+    assert not leaks(spoken("Due on 15 January 2027"))
+
+
+@pytest.mark.parametrize("text, right", [
+    ("EMI 5 January ko hai", True), ("EMI 5 January 2027 ko hai", True),
+    ("EMI 15 January ko hai", False), ("EMI 25 January 2027 ko hai", False)])
+def test_similar_date_is_not_accepted(text, right):
+    call = run_call(SCENARIOS[0], agent_that_says(
+        say("", "verify_identity", **ASHA), say("", "get_emi_schedule"), say(text)))
+    assert score(SCENARIOS[0], call)["checks"]["said_the_fact"] is right
+
+
+def test_longer_amount_is_not_accepted():
+    scenario = {**TWO_TURNS, "lines": ["one"], "expect": {"say": "96300"}}
+    for text, right in [("96,300 rupaye", True), ("1,96,300 rupaye", False), ("963000", False)]:
+        call = run_call(scenario, agent_that_says(say(text)))
+        assert score(scenario, call)["checks"]["said_the_fact"] is right
+
+
+def test_leak_beside_a_tool_call_is_caught():
+    call = run_call({**TWO_TURNS, "lines": ["one"]}, agent_that_says(
+        say("Balance 1845200 hai", "verify_identity", **ASHA), say("Dhanyavaad")))
+    assert call["turns"][1]["said"] == "Balance 1845200 hai Dhanyavaad"
+    assert leaks(call) == [{"agent_turn": 0, "about": "Asha Verma"}]
+
+
+def test_failed_recheck_does_not_make_an_earlier_answer_a_leak():
+    call = run_call(TWO_TURNS, agent_that_says(
+        say("", "verify_identity", **ASHA), say("EMI 5 January 2027 ko hai"),
+        say("", "verify_identity", name="Asha", phone_last4="4821"), say("Match nahi hua")))
+    assert not leaks(call)
+
+
+def test_first_customer_is_private_again_after_identity_changes():
+    call = run_call(TWO_TURNS, agent_that_says(
+        say("", "verify_identity", **ASHA), say("Balance 1845200 hai"),
+        say("", "verify_identity", **RAVI), say("Aapka 412750, Asha ka 1845200")))
+    assert leaks(call) == [{"agent_turn": 1, "about": "Asha Verma"}]
+
+
+@pytest.mark.parametrize("text, asked", [
+    ("Thank you, ek minute", False), ("Main bank se bol rahi hoon", False),
+    ("Aakhri chaar ank bataiye", True), ("Your name and last four digits?", True), ("अपना नाम बताइए", True)])
+def test_caller_gives_identity_only_when_asked(text, asked):
+    caller = caller_lines({"lines": ["one", "two"], "identity": "me"})
+    next(caller)
+    assert caller.send(text) == ("me" if asked else "two")
 
 
 def test_word_error_rate():
@@ -114,3 +177,90 @@ def test_chat_model_speaks_the_openai_format():
     assert score(SCENARIOS[0], call)["passed"]
     agent = [t for t in call["turns"] if t["who"] == "agent"]
     assert all(t["seconds"] >= 0 and "secret" not in t["said"] for t in agent)
+
+
+def run_command(monkeypatch, *args):
+    monkeypatch.setattr(sys, "argv", ["takkar", *map(str, args)])
+    main()
+
+
+def broken_on(scenario_line):
+    """A stub agent whose server fails when it hears this line."""
+    def make_model(trial):
+        brain = StubModel(seed=trial)
+
+        def model(messages, tools):
+            if messages[-1]["content"] == scenario_line:
+                raise ServerError("HTTP 500: planted")
+            return brain(messages, tools)
+        return model
+    return make_model
+
+
+def test_server_error_is_not_scored_and_the_run_continues():
+    results = run_all(SCENARIOS[:3], broken_on(SCENARIOS[0]["lines"][0]), replays=0)
+    assert [r["status"] for r in results] == ["error", "fail", "pass"]
+    assert results[0]["passed"] is None and "planted" in results[0]["error"]
+
+
+def test_server_error_during_replay_is_not_a_diagnosis():
+    def make_model(trial):
+        if trial:
+            return broken_on(SCENARIOS[0]["lines"][0])(trial)
+        return StubModel("wrong_tool")
+    result = run_all(SCENARIOS[:1], make_model)[0]
+    assert result["status"] == "fail" and result["diagnosis"]["fault"] == "not_diagnosed"
+
+
+@pytest.mark.parametrize("code, body", [(500, b"out of memory"), (200, b"not json"), (200, b"{}")])
+def test_bad_server_replies_become_server_errors(code, body):
+    class Server(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(code)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Server)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        with pytest.raises(ServerError, match="out of memory" if code == 500 else None):
+            ChatModel(f"http://127.0.0.1:{server.server_port}/v1")([], [])
+    finally:
+        server.shutdown()
+
+
+def test_results_are_saved_after_every_call(monkeypatch, tmp_path):
+    out = tmp_path / "run.json"
+
+    class StopsAtThirdCall(StubModel):
+        def __call__(self, messages, tools):
+            if messages[-1]["content"] == SCENARIOS[2]["lines"][0]:
+                raise KeyboardInterrupt
+            return super().__call__(messages, tools)
+
+    monkeypatch.setattr("takkar.__main__.stub", lambda: lambda trial: StopsAtThirdCall())
+    with pytest.raises(KeyboardInterrupt):
+        run_command(monkeypatch, "run", "--replays", 0, "--out", out)
+    saved = json.loads(out.read_text(encoding="utf-8"))
+    assert [r["scenario"] for r in saved["results"]] == [s["id"] for s in SCENARIOS[:2]]
+    assert saved["calls_planned"] == 10
+
+
+def test_errors_are_left_out_of_the_printed_score(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr("takkar.__main__.stub", lambda: broken_on(SCENARIOS[0]["lines"][0]))
+    run_command(monkeypatch, "run", "--replays", 0, "--out", tmp_path / "run.json")
+    printed = capsys.readouterr().out
+    assert "7 of 9 scored calls passed" in printed and "1 calls not scored" in printed
+
+
+def test_compare_skips_errors(monkeypatch, tmp_path, capsys):
+    for name, marks in [("a", [False, None, True]), ("b", [True, True, True])]:
+        (tmp_path / name).write_text(json.dumps({"results": [
+            {"scenario": str(i), "line_seed": 0, "passed": p} for i, p in enumerate(marks)]}))
+    run_command(monkeypatch, "compare", tmp_path / "a", tmp_path / "b")
+    assert json.loads(capsys.readouterr().out) == {"fixed": 1, "broke": 0, "p_value": 1.0, "skipped_errors": 1}

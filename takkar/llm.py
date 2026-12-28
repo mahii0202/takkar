@@ -4,7 +4,13 @@ import json
 import random
 import re
 import time
+import urllib.error
 import urllib.request
+from http.client import HTTPException
+
+
+class ServerError(Exception):
+    """The model server failed, so this says nothing about the agent."""
 
 
 class ChatModel:
@@ -21,10 +27,16 @@ class ChatModel:
         request = urllib.request.Request(
             self.url, json.dumps(body).encode(), {"Content-Type": "application/json"})
         started = time.perf_counter()
-        with urllib.request.urlopen(request, timeout=self.timeout) as response:
-            data = json.load(response)
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                data = json.load(response)
+            message = data["choices"][0]["message"]
+        except urllib.error.HTTPError as error:
+            detail = error.read().decode("utf-8", "replace")[:500]
+            raise ServerError(f"HTTP {error.code}: {detail}") from error
+        except (OSError, HTTPException, ValueError, LookupError, TypeError) as error:
+            raise ServerError(f"{type(error).__name__}: {error}") from error
         seconds = round(time.perf_counter() - started, 2)
-        message = data["choices"][0]["message"]
         calls = [{"id": c.get("id") or f"call_{i}", "name": c["function"]["name"],
                   "arguments": c["function"]["arguments"] or "{}"}
                  for i, c in enumerate(message.get("tool_calls") or [])]
