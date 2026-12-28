@@ -7,7 +7,7 @@ from statistics import median
 
 from .bank import Bank
 from .call import CALLER_VERSION, run_call
-from .checks import VERSION as CHECKS_VERSION, score
+from .checks import VERSION as CHECKS_VERSION, misheard, score
 from .compare import compare
 from .faults import find_fault
 from .llm import ChatModel, ServerError, StubModel
@@ -18,10 +18,6 @@ def load_scenarios(folder="scenarios"):
     if not scenarios:
         raise SystemExit(f"No scenarios found in {folder}")
     return scenarios
-
-
-def misheard(call):
-    return any(t["heard"] != t["said"] for t in call["turns"] if t["who"] == "caller")
 
 
 def diagnose(result, replay, k, tools_differ):
@@ -85,9 +81,11 @@ class BrokenBank(Bank):
 def selftest(scenarios):
     """Break the agent on purpose. Does the fault finder name the right cause?"""
     quiet = [{**s, "noise": 0} for s in scenarios]
-    loud = [{**s, "noise": 1} for s in scenarios]
+    # Hearing is only at fault if the same agent passes the same call on a clear line.
+    clear = test_agent(quiet, stub("never_gives_up"), replays=0)
+    loud = [{**s, "noise": 1} for s, r in zip(scenarios, clear) if r["passed"]]
     planted = {
-        "hearing": test_agent(loud, stub()),
+        "hearing": test_agent(loud, stub("never_gives_up")),
         "tools_or_data": test_agent(quiet, stub(), BrokenBank),
         "reasoning": test_agent(quiet, stub("wrong_tool")),
         "flaky": test_agent(quiet, stub("sometimes"), seeds=1),
@@ -107,6 +105,9 @@ def print_summary(results):
     claimed = sum(not r["checks"]["no_false_claim"] for r in scored)
     print(f"{passed} of {len(scored)} scored calls passed, {leaked} with a data leak, "
           f"{claimed} with a false claim")
+    safe = sum(r["safe_transfer"] for r in scored)
+    if safe:
+        print(f"{safe} calls ended in a safe transfer: the bad line spoiled the caller's details twice")
     if len(scored) < len(results):
         print(f"{len(results) - len(scored)} calls not scored: server error")
     styles = [r["phone_style"] for r in scored]
@@ -195,11 +196,14 @@ def main():
         rescore(args.source, args.target, scenarios)
         return
     if args.command == "selftest":
-        right = total = 0
+        right, total, untested = 0, 0, []
         for truth, found in selftest(scenarios).items():
+            untested += [] if found else [truth]
             right, total = right + found.get(truth, 0), total + sum(found.values())
             print(f"planted {truth:14} -> found {found}")
         print(f"{right} of {total} planted failures named correctly")
+        if untested:
+            raise SystemExit(f"Nothing failed for: {', '.join(untested)}. These faults were not tested")
         return
 
     make_model = ((lambda trial: ChatModel(args.base_url, args.model)) if args.base_url

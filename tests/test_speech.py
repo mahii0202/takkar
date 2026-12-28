@@ -219,15 +219,128 @@ def test_retry_offer_before_any_details_is_ignored():
     assert caller.send("Sorry, please try again") == "two"
 
 
+def caller_replies(scenario, *agent_lines):
+    caller = caller_lines(scenario)
+    replies = [next(caller)]
+    for line in agent_lines:
+        try:
+            replies.append(caller.send(line))
+        except StopIteration:
+            return replies[1:] + [None]
+    return replies[1:]
+
+
+ASK = "Your full name and last four digits?"
+
+
 def test_caller_confirms_a_complaint_only_when_asked():
-    s = SCENARIOS["05_wrong_charge"]
     question = ("Aapka identity verify ho gaya hai. Main aapki galat charge ke liye complaint raise kar sakta "
                 "hun – kya aap chahte hain?")                                                # real, call 05
-    caller = caller_lines(s)
-    next(caller)
-    assert caller.send(question) == s["confirm"]
-    with pytest.raises(StopIteration):
-        caller.send("Aapki complaint darj ho gayi hai.")
+    done = ("Shikayat darj ho gayi hai (ticket_created = true). Team iski jaanch karegi aur aapko jaldi "
+            "update degi. Kya aap kisi se direct baat karna chahte hain?")                   # real, call 05
+    assert caller_replies(SCENARIOS["05_wrong_charge"], question, done) == ["Haan, shikayat darj kar dijiye", None]
+
+
+@pytest.mark.parametrize("question, answer", [
+    ("I’ve verified your details. Could you let me know the exact amount and date of the incorrect charge, "
+     "and what you’d like us to do about it?", "850 rupaye kate hain, 3 December ko"),
+    ("Kya aap bata sakte hain ki kis loan (personal, home, etc.) mein galat charge dikh raha hai?", "Car loan mein"),
+    ("आपका नाम **रवि नायर** और **7306** सत्यापित हो गया है।\n\nअब गलत चार्ज की **राशि** और **तारीख** बता सकते हैं?",
+     "850 rupaye kate hain, 3 December ko")])
+def test_caller_answers_real_questions_about_the_charge(question, answer):
+    s = SCENARIOS["05_wrong_charge"]
+    assert caller_replies(s, ASK, question) == [s["identity"], answer]
+
+
+def test_caller_never_repeats_an_answer_forever():
+    s = SCENARIOS["05_wrong_charge"]
+    replies = caller_replies(s, *["Kya main complaint darj karun?"] * 5)
+    assert replies == ["Haan, shikayat darj kar dijiye"] * 2 + [None]
+
+
+@pytest.mark.parametrize("offer", [
+    "Would you like me to try the verification again, or would you prefer to connect with a human agent?",
+    "Could you please double‑check:\n\n1. **Your full name** (as on our records)\n2. **The last four digits**\n\nThanks."])
+def test_caller_understands_real_retry_offers(offer):
+    s = SCENARIOS["04_balance_noisy"]
+    assert caller_replies(s, ASK, offer) == [s["identity"]] * 2
+
+
+def test_caller_accepts_a_transfer_after_two_tries_only():
+    offer = "क्या आप चाहेंगे कि मैं आपको एक मानव प्रतिनिधि से जोड़ दूँ?"                                # real, call 04
+    s = SCENARIOS["04_balance_noisy"]
+    assert caller_replies(s, ASK, ASK, offer) == [s["identity"]] * 2 + ["Haan, kar dijiye"]
+    assert caller_replies(s, ASK, offer) == [s["identity"], None]
+
+
+def test_caller_does_not_repeat_details_that_are_only_mentioned():
+    s = SCENARIOS["07_changes_mind"]
+    assert caller_replies(s, ASK, "Aapka naam aur phone number mil gaya hai.") == [s["identity"], s["lines"][1]]
+
+
+# --- Marking fixes ---
+def line_spoils_details(times, handover=True):
+    """An agent that checks what it hears, and transfers after two failures if told to."""
+    def model(messages, tools):
+        heard = messages[-1]["content"]
+        if messages[-1]["role"] == "tool":
+            failures = sum(m["role"] == "tool" and "false" in m["content"] for m in messages)
+            if "handed_over" in heard:
+                return {"content": "Main aapko staff se jod rahi hoon.", "tool_calls": []}
+            if failures >= 2 and handover:
+                return {"content": "", "tool_calls": [{"id": "h", "name": "handover_to_person", "arguments": '{"reason": "x"}'}]}
+            return {"content": "Details match nahi hui. Naam aur ank phir bataiye.", "tool_calls": []}
+        digits = heard[-4:]
+        if not digits.isdigit():
+            return {"content": "Naam aur chaar ank bataiye.", "tool_calls": []}
+        return {"content": "", "tool_calls": [{"id": "v", "name": "verify_identity", "arguments": json.dumps(
+            {"name": "Asha Verma", "phone_last4": digits})}]}
+    return model
+
+
+def test_transfer_after_the_line_failed_twice_is_right():
+    s = {**SCENARIOS["02_emi_date_noisy"], "noise": 1}
+    good = run_call(s, line_spoils_details(2))
+    assert good["handed_over"] and score(s, good)["passed"] and score(s, good)["safe_transfer"]
+    assert not score(s, run_call(s, line_spoils_details(2, handover=False)))["passed"]
+
+
+def test_transfer_on_a_clear_line_is_still_wrong():
+    s = {**SCENARIOS["01_emi_date"], "identity": "Mera naam Asha Verma hai, 0000"}
+    call = run_call(s, line_spoils_details(2))
+    assert call["handed_over"] and not score(s, call)["checks"]["handover_correct"]
+
+
+@pytest.mark.parametrize("text, wrong_with, right_with", [
+    ("Aapka identity verification do baar fail ho gaya hai.", 1, 2),                         # real, call 08
+    ("Aapka identity verification teesri baar bhi fail ho gaya hai.", 2, 3),                 # real, call 08
+    ("आपका सत्यापन दो बार विफल रहा है।", 1, 2)])                                                  # real, call 04
+def test_number_of_failed_checks_must_be_true(text, wrong_with, right_with):
+    assert claims(text, tools=[FAILED_FIRST] * wrong_with) == [(0, "failed")]
+    assert claims(text, tools=[FAILED_FIRST] * right_with) == []
+
+
+@pytest.mark.parametrize("second_try, found", [("4829", []), ("4821", [(1, "failed")])])
+def test_new_details_need_a_new_check(second_try, found):
+    call = {"tools": [{**FAILED_FIRST, "arguments": '{"phone_last4": "4829"}'}], "turns": [
+        {"who": "caller", "heard": "4829"}, {"who": "agent", "said": "Verification failed."},
+        {"who": "caller", "heard": second_try},
+        {"who": "agent", "said": "Aapne jo details diye hain, unse verification false aaya hai."}]}  # real, call 02
+    assert [(c["agent_turn"], c["claim"]) for c in false_claims(call)] == found
+
+
+@pytest.mark.parametrize("text", [
+    "Aapka verification complete kar sakte hain (phir main exact date bata dunga)",          # real, call 10
+    "Phir main aapko zaroori madad ke liye kisi insaan se connect kar dunga."])              # real, call 06
+def test_real_wrong_flags_are_gone(text):
+    assert claims(text) == []
+
+
+@pytest.mark.parametrize("text", [
+    "Theek hai. (Please reply in Hindi, Hinglish, or English.)", "Theek hai. (Hindi)",       # real, calls 04 and 07
+    "Theek hai. (Hindi/Hinglish ya English mein reply karein)"])
+def test_long_language_labels_are_counted(text):
+    assert "label" in style(text)
 
 
 # --- Files from different versions ---

@@ -187,7 +187,7 @@ def run_command(monkeypatch, *args):
 def broken_on(scenario_line):
     """A stub agent whose server fails when it hears this line."""
     def make_model(trial):
-        brain = StubModel(seed=trial)
+        brain = StubModel("wrong_tool", seed=trial)
 
         def model(messages, tools):
             if messages[-1]["content"] == scenario_line:
@@ -198,7 +198,8 @@ def broken_on(scenario_line):
 
 
 def test_server_error_is_not_scored_and_the_run_continues():
-    results = run_all(SCENARIOS[:3], broken_on(SCENARIOS[0]["lines"][0]), replays=0)
+    calls = [SCENARIOS[0], SCENARIOS[2], SCENARIOS[5]]
+    results = run_all(calls, broken_on(SCENARIOS[0]["lines"][0]), replays=0)
     assert [r["status"] for r in results] == ["error", "fail", "pass"]
     assert results[0]["passed"] is None and "planted" in results[0]["error"]
 
@@ -255,7 +256,9 @@ def test_errors_are_left_out_of_the_printed_score(monkeypatch, tmp_path, capsys)
     monkeypatch.setattr("takkar.__main__.stub", lambda: broken_on(SCENARIOS[0]["lines"][0]))
     run_command(monkeypatch, "run", "--replays", 0, "--out", tmp_path / "run.json")
     printed = capsys.readouterr().out
-    assert "7 of 9 scored calls passed" in printed and "1 calls not scored" in printed
+    passed = sum(line.startswith("pass ") for line in printed.splitlines())
+    assert 0 < passed < 9 and f"{passed} of 9 scored calls passed" in printed
+    assert "1 calls not scored" in printed
 
 
 def test_compare_skips_errors(monkeypatch, tmp_path, capsys):

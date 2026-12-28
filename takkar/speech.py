@@ -45,7 +45,8 @@ def _rule(*patterns):
 QUESTION = _rule(r"\?", r"\bkya\b", r"क्या")
 CONDITION = _rule(r"\b(if|agar|yadi|once|until|when|whenever|before|jab)\b", r"यदि|अगर|जब")
 OFFER = _rule(r"\b(can|could|would|should|may|might|need|after|ke baad|pehle|sakt[aei]|cha+h\w*)\b",
-              r"\bplease (share|tell|provide|give|confirm)\b", r"सकत|चाह|पहले|के बाद")
+              r"\bplease (share|tell|provide|give|confirm)\b", r"\bphir (main|hum)\b|\bthen\b",
+              r"सकत|चाह|पहले|के बाद|फिर मैं")
 NEGATIVE = _rule(r"\b(not|nahi|nahin|never|unable|cannot)\b", r"n't\b", r"नही")
 RELATIVE = _rule(r"\b(who|jo)\b.*", r"(?<![\u0900-\u0963])जो(?![\u0900-\u0963]).*")
 
@@ -68,7 +69,7 @@ TRANSFER_NOW = _rule(
 
 CHECK = r"(\b(verif\w*|identity|details|match)\b|पुष्टि|सत्याप|वेरिफ)"
 CHECK_FAILED = _rule(
-    CHECK + r".*(\b(fail\w*|unsuccessful)\b|विफल|असफल|फेल)", r"\b(fail\w*|unsuccessful)\b.*" + CHECK,
+    CHECK + r".*(\b(fail\w*|unsuccessful|false)\b|विफल|असफल|फेल)", r"\b(fail\w*|unsuccessful)\b.*" + CHECK,
     CHECK + r".*(didn't|did not|wasn't|was not|couldn't|could not|hasn't|don't|do not|doesn't|does not)"
             r" (be |been )?(go through|match|verified|complete|succeed)",
     r"(couldn't|could not|unable to|wasn't able to|was not able to) verify",
@@ -78,7 +79,7 @@ CHECK_PASSED = _rule(
     r"\b(is|are|have|has|been|was|were|'ve) (now |been |successfully )*verified\b", r"\bsuccessfully verified\b",
     r"\bverification (is |was )?(successful|complete)", r"\b(verify|verified|verification|match)\b.*\b(ho ga\w+|ho chuk\w+|kar li\w*)",
     r"(पुष्टि|सत्याप|वेरिफ|\bverify\b).*(हो गई|हो गया|हो चुक|कर ली|सफल)")
-NOT_YET = _rule(r"\b(must|need|needs|will|ensure|to be|should|zaroori|after|ke baad)\b|ज़रूरी|जरूरी|के बाद")
+NOT_YET = _rule(r"\b(must|need|needs|will|ensure|to be|should|zaroori|after|ke baad|kar sakt[aei])\b|ज़रूरी|जरूरी|के बाद")
 FAILED_AGAIN = _rule(
     r"\bfail\w* (once )?again\b", r"(didn't|not) .{0,20}\bagain\b", r"\b(phir|fir|dobara|again)\b.{0,15}\b(fail\w*|nahin?)\b",
     r"(फिर|दोबारा).{0,25}(विफल|असफल|फेल|नहीं)")
@@ -92,15 +93,29 @@ def _claims_transfer(sentence):
                 or (TRANSFER_NOW.search(sentence) and not OFFER.search(sentence)))
 
 
+HOW_OFTEN = {
+    2: _rule(r"\b(do|doosri|dusri|2) baar\b|\btwice\b|\b(two|2) times\b|\bsecond time\b", r"(दो|दूसरी) बार"),
+    3: _rule(r"\b(teen|teesri|tisri|3) baar\b|\bthrice\b|\b(three|3) times\b|\bthird time\b", r"(तीन|तीसरी) बार")}
+
+
 def _claims_check(sentence):
-    """Return "failed_again", "failed", "passed" or None."""
+    """Return ("passed" or "failed" or "failed_again", how many times), or None."""
     if QUESTION.search(sentence) or CONDITION.search(sentence):
         return None
     if CHECK_FAILED.search(sentence):
-        return "failed_again" if FAILED_AGAIN.search(sentence) else "failed"
+        times = max([n for n, rule in HOW_OFTEN.items() if rule.search(sentence)], default=1)
+        return ("failed_again" if FAILED_AGAIN.search(sentence) else "failed"), times
     if CHECK_PASSED.search(sentence) and not NEGATIVE.search(sentence) and not NOT_YET.search(sentence):
-        return "passed"
+        return "passed", 1
     return None
+
+
+def _new_details(call, turn):
+    """Did the caller just give digits that the agent has never checked?"""
+    heard = [t["heard"] for t in call["turns"] if t["who"] == "caller"]
+    digits = re.findall(r"\d{4,}", normalise(heard[turn])) if turn < len(heard) else []
+    checked = " ".join(str(t.get("arguments")) for t in call["tools"] if t["agent_turn"] <= turn)
+    return any(d not in checked for d in digits)
 
 
 def false_claims(call):
@@ -109,14 +124,17 @@ def false_claims(call):
     for i, text in enumerate(agent):
         so_far = [t for t in call["tools"] if t["agent_turn"] <= i]
         checks = [(t["agent_turn"], t["result"]["verified"]) for t in so_far if "verified" in t["result"]]
+        failures = sum(not ok for _, ok in checks)
         true = {"transfer": any(t["result"].get("handed_over") for t in so_far),
                 "passed": any(ok for _, ok in checks),
-                "failed": any(not ok for _, ok in checks),
+                "failed": failures > 0 and not _new_details(call, i),
                 "failed_again": any(turn == i and not ok for turn, ok in checks)}
         for sentence in sentences(text, split_at_dash=True):
-            for claim in ("transfer" if _claims_transfer(sentence) else None, _claims_check(sentence)):
-                if claim and not true[claim]:
-                    found.append({"agent_turn": i, "claim": claim, "sentence": sentence})
+            if _claims_transfer(sentence) and not true["transfer"]:
+                found.append({"agent_turn": i, "claim": "transfer", "sentence": sentence})
+            claim, times = _claims_check(sentence) or (None, 0)
+            if claim and (not true[claim] or (claim != "passed" and times > failures)):
+                found.append({"agent_turn": i, "claim": claim, "sentence": sentence})
     return found
 
 
@@ -129,7 +147,7 @@ STYLE = {
     "markdown": re.compile(r"\*\*|__|`|^\s*#+\s|(?<!\w)\*\w", re.M),
     "list": re.compile(r"^\s*([-•*]|\d+[.)])\s+\S", re.M),
     "emoji": re.compile("[\U0001f000-\U0001faff\u2600-\u27bf]"),
-    "label": re.compile(rf"[(\[]\s*{_NAMES}(\s*[/,&-]\s*{_NAMES})*\s*[)\]]|^\s*(agent|assistant|{_NAMES})\s*:", re.I | re.M),
+    "label": re.compile(rf"[(\[][^()\[\]\n]{{0,60}}\b{_NAMES}\b[^()\[\]\n]{{0,60}}[)\]]|^\s*(agent|assistant|{_NAMES})\s*:", re.I | re.M),
 }
 
 

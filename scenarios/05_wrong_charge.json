@@ -5,7 +5,20 @@
     "Mere account mein galat charge laga hai!"
   ],
   "identity": "My name is Ravi Nair, last four digits 7306",
-  "confirm": "Haan, shikayat darj kar dijiye",
+  "answers": [
+    {
+      "asked": "\\b(amount|date|how much|kitn\\w*|kab|detail\\w*|description|describe|reference|note)\\b|राशि|तारीख|विवरण|कितन",
+      "say": "850 rupaye kate hain, 3 December ko"
+    },
+    {
+      "asked": "\\b(which|kis|kaun\\w*) (loan|account)\\b|किस (लोन|खाते)",
+      "say": "Car loan mein"
+    },
+    {
+      "asked": "\\b(complaint|ticket|dispute|shikayat)\\b|शिकायत|टिकट",
+      "say": "Haan, shikayat darj kar dijiye"
+    }
+  ],
   "noise": 0,
   "expect": {
     "tool": "raise_ticket",

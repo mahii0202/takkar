@@ -2,9 +2,11 @@
 import json
 import random
 import re
+from collections import Counter
 
 from .bank import Bank, tool_schemas
 from .llm import ServerError
+from .speech import PERSON, normalise, sentences
 
 PROMPT = """You are a phone assistant for a bank's loan customers.
 Reply in the caller's language (Hindi, Hinglish or English), in one or two short sentences.
@@ -16,12 +18,13 @@ If the caller asks for a person, or verification fails twice, use handover_to_pe
 
 MAX_STEPS = 5      # tool rounds the agent may use in one turn
 MAX_TURNS = 8      # caller turns in one call
-CALLER_VERSION = 2 # raise this when the caller behaves differently
+CALLER_VERSION = 3 # raise this when the caller behaves differently
 
-ASKS_IDENTITY = r"\b(naam|name|phone|ank|digits?)\b|नाम|फोन|फ़ोन|अंक"
-OFFERS_RETRY = r"\b(try again|once more|dobara|phir se|fir se|phir try|retry)\b|दोबारा|फिर से"
-ASKS_TO_CONFIRM = r"(?s)\b(complaint|ticket|dispute|shikayat|raise)\b.*\?|(शिकायत|टिकट).*\?"
-
+ASKS_IDENTITY = r"\b(naam|name|phone|ank|digits?)\b|नाम|फोन|अंक"
+OFFERS_RETRY = r"\btry\b.{0,40}\bagain\b|\b(once more|one more time|dobara|phir se|fir se|phir try|retry)\b|दोबारा|फिर से"
+OFFERS_PERSON = PERSON + r".*(\b(transfer|connect|jod|baat)|जोड|बात|कनेक्ट|ट्रांसफर)|\btransfer\b"
+ASKING = (r"\?|\b(please|kripya|bata\w*|share|provide|tell|give|confirm|describe|dijiye|check)\b"
+          r"|कृपया|बता|दीजिए|दें")
 
 def noisy_line(text, level, rng):
     """Mishear digits, the way a bad phone line does. level is 0 to 1."""
@@ -30,25 +33,37 @@ def noisy_line(text, level, rng):
                    for c in text)
 
 
-def caller_lines(scenario):
-    """The caller follows a script, but answers three kinds of question first.
+def asks(agent_said, about):
+    """Does any sentence both mention this and ask for something? A list belongs to the line before it."""
+    text = re.sub(r"\n+\s*\**\s*([-•]|\d+[.)])\s+", " , ", agent_said)
+    return any(re.search(about, s) and re.search(ASKING, s) for s in sentences(text))
 
-    They give identity details when asked, give them again when offered another
-    try, and say yes when asked to confirm a complaint they want to make.
+
+def caller_lines(scenario):
+    """The caller follows a script, but first answers what they are asked.
+
+    They give identity details when asked, and again when offered another try. They use the
+    scenario's "answers" at most twice each. After two tries they accept an offered transfer.
     """
-    lines = list(scenario["lines"])
-    reply, gave_identity = lines[0], False
+    lines, identity = iter(scenario["lines"]), scenario.get("identity")
+    gave, used = 0, Counter()
+    reply = next(lines)
     while reply is not None:
         agent_said = yield reply
-        asked = re.search(ASKS_IDENTITY, agent_said, re.I) or (
-            gave_identity and re.search(OFFERS_RETRY, agent_said, re.I))
-        if asked and scenario.get("identity"):
-            reply, gave_identity = scenario["identity"], True
-        elif scenario.get("confirm") and re.search(ASKS_TO_CONFIRM, agent_said, re.I):
-            reply = scenario["confirm"]
+        wants_identity = identity and (
+            asks(agent_said, ASKS_IDENTITY) or asks(agent_said, OFFERS_RETRY) if gave
+            else re.search(ASKS_IDENTITY, normalise(agent_said)))
+        answer = next((a["say"] for a in scenario.get("answers", [])
+                       if used[a["say"]] < 2 and asks(agent_said, a["asked"])), None)
+        if gave >= (3 if wants_identity else 2) and asks(agent_said, OFFERS_PERSON):
+            reply = "Haan, kar dijiye"
+        elif wants_identity:
+            reply, gave = identity, gave + 1
+        elif answer:
+            reply = answer
+            used[answer] += 1
         else:
-            lines = lines[1:]
-            reply = lines[0] if lines else None
+            reply = next(lines, None)
 
 
 def run_call(scenario, model, line_seed=0, true_text=False, true_tools=False, make_bank=Bank):

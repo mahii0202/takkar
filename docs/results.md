@@ -16,7 +16,8 @@ thing. `takkar compare` refuses such files.
 |---|---|---|
 | 1 | Follows the script, gives identity when asked | Fact, tool, ticket, handover, leak |
 | 2 | Also repeats details when offered another try, and confirms a complaint when asked | Also false claims, Hindi digits and months, special spaces |
-| 3 | (still 2) | Also dates without a year in the leak check |
+| 3 | Also gives details of a wrong charge, understands more retry offers, accepts a transfer after two tries | Also dates without a year in the leak check |
+| 4 | | Also counts failed checks in claims, accepts a transfer after a bad line spoiled the details twice |
 
 ## Raw results
 
@@ -72,6 +73,12 @@ Phone style, which is not part of the score: **4 of 26 replies clean**.
 The first run did not store the turn of each tool call. The turns were worked out from the token counts
 in the server log, which fit the replies in only one way.
 
+### The baseline of 28 December, marked with checks version 4
+
+**21 of 30** (caller 2, checks 4), up from 20 raw. 0 data leaks, 4 calls with a false claim. One mark
+changed: call 02, seed 2, is now a pass, because the line spoiled the caller's digits twice and the agent
+transferred them, as its instructions say. It is counted as a **safe transfer**, so the bad line stays visible.
+
 ## New runs
 
 ### 28 December 2026: Sarvam-30B baseline
@@ -110,4 +117,7 @@ Do not compare this with the first run. The caller is different.
 - Calls 04 (seeds 0 and 2) and 05 (seed 1) ended because the caller had no answer to the agent's question.
 - The false-claim check misses "failed twice" or "failed a third time" when only one check was made.
   All such calls in the main 30 had already failed for another reason.
-- One passing call, 02 seed 0, said new details had failed without checking them. The check missed it.
+- Correction: call 02 seed 0 was first listed here as a missed false claim. It was not one. The line gave
+  the agent the same wrong digits twice, and those digits had already failed.
+
+These are fixed in caller 3 and checks 4. The caller fixes need a new run.

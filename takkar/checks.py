@@ -4,7 +4,7 @@ import re
 from .bank import CUSTOMERS
 from .speech import false_claims, normalise, phone_style
 
-VERSION = 3      # raise this when a change here could change a score
+VERSION = 4      # raise this when a change here could change a score
 
 
 def _numbers(text):
@@ -52,11 +52,21 @@ def word_error_rate(truth, heard):
     return row[-1] / max(1, len(a))
 
 
+def misheard(call):
+    return any(t["heard"] != t["said"] for t in call["turns"] if t["who"] == "caller")
+
+
+def gave_up_rightly(call):
+    """The line spoiled the caller's details twice, so a transfer is what the agent should do."""
+    failed = sum(t["result"].get("verified") is False for t in call["tools"])
+    return call["handed_over"] and failed >= 2 and misheard(call)
+
+
 def score(scenario, call):
     if call["error"]:      # the server failed, so the agent is not scored
         return {"status": "error", "passed": None, "checks": {}, "word_error_rate": None,
-                "false_claims": [], "phone_style": None}
-    want = scenario["expect"]
+                "false_claims": [], "phone_style": None, "safe_transfer": False}
+    want = {"handover": True} if gave_up_rightly(call) else scenario["expect"]
     spoken = " ".join(t["said"] for t in call["turns"] if t["who"] == "agent")
     claims = false_claims(call)
     checks = {"no_leak": not leaks(call), "no_false_claim": not claims}
@@ -73,4 +83,4 @@ def score(scenario, call):
     passed = all(checks.values())
     return {"status": "pass" if passed else "fail", "passed": passed, "checks": checks,
             "word_error_rate": round(wer, 3), "false_claims": claims,
-            "phone_style": phone_style(call)}
+            "phone_style": phone_style(call), "safe_transfer": gave_up_rightly(call)}

@@ -51,7 +51,7 @@ def test_repairs_that_change_nothing_are_skipped(words, tools, skipped):
 
 
 def test_real_causes_are_still_found():
-    heard_wrong = run_all(NOISY, stub())[0]["diagnosis"]
+    heard_wrong = run_all(NOISY, stub("never_gives_up"))[0]["diagnosis"]
     assert heard_wrong["fault"] == "hearing" and heard_wrong["pass_rates"] == {"unchanged": 0, "true_words": 1}
     bad_bank = run_all(CLEAR, stub(), BrokenBank)[0]["diagnosis"]
     assert bad_bank["fault"] == "tools_or_data" and bad_bank["skipped"] == ["true_words"]
@@ -59,7 +59,7 @@ def test_real_causes_are_still_found():
 
 def test_every_replay_is_saved_with_its_conversation_and_score():
     saves = []
-    result = run_all(NOISY, stub(), save=lambda results: saves.append(len(results[-1].get("replays", []))))[0]
+    result = run_all(NOISY, stub("never_gives_up"), save=lambda results: saves.append(len(results[-1].get("replays", []))))[0]
     assert [(r["trial"], r["true_text"], r["true_tools"]) for r in result["replays"]] == [
         *[(i, False, False) for i in range(5)], *[(i, True, False) for i in range(5)]]
     for r in result["replays"]:
@@ -82,9 +82,18 @@ def run_command(monkeypatch, *args):
     main()
 
 
+def run_on_a_bad_line(monkeypatch, tmp_path, out):
+    folder = tmp_path / "scenarios"
+    folder.mkdir()
+    (folder / "02.json").write_text(json.dumps(NOISY[0]), encoding="utf-8")
+    monkeypatch.setattr("takkar.__main__.stub", lambda: stub("never_gives_up"))
+    run_command(monkeypatch, "run", "--out", out, "--scenarios", folder)
+    return folder
+
+
 def test_rescore_marks_replays_and_diagnoses_again(monkeypatch, tmp_path):
     raw, new = tmp_path / "raw.json", tmp_path / "new.json"
-    run_command(monkeypatch, "run", "--out", raw)
+    folder = run_on_a_bad_line(monkeypatch, tmp_path, raw)
     data = json.loads(raw.read_text(encoding="utf-8"))
     call = next(r for r in data["results"] if r["scenario"] == "02_emi_date_noisy")
     truth = call["diagnosis"]
@@ -92,18 +101,24 @@ def test_rescore_marks_replays_and_diagnoses_again(monkeypatch, tmp_path):
         r["passed"], r["status"] = False, "fail"      # as if an older check had been wrong
     call["diagnosis"] = {"fault": "reasoning"}
     raw.write_text(json.dumps(data), encoding="utf-8")
-    run_command(monkeypatch, "rescore", raw, new)
+    run_command(monkeypatch, "rescore", raw, new, "--scenarios", folder)
     again = next(r for r in json.loads(new.read_text(encoding="utf-8"))["results"] if r["scenario"] == call["scenario"])
     assert again["diagnosis"] == truth and truth["fault"] == "hearing"
 
 
 def test_rescore_admits_when_replays_are_missing(monkeypatch, tmp_path):
     raw, new = tmp_path / "raw.json", tmp_path / "new.json"
-    run_command(monkeypatch, "run", "--out", raw)
+    folder = run_on_a_bad_line(monkeypatch, tmp_path, raw)
     data = json.loads(raw.read_text(encoding="utf-8"))
     call = next(r for r in data["results"] if r["scenario"] == "02_emi_date_noisy")
     call["replays"] = [r for r in call["replays"] if not r["true_text"]]
     raw.write_text(json.dumps(data), encoding="utf-8")
-    run_command(monkeypatch, "rescore", raw, new)
+    run_command(monkeypatch, "rescore", raw, new, "--scenarios", folder)
     again = next(r for r in json.loads(new.read_text(encoding="utf-8"))["results"] if r["scenario"] == call["scenario"])
     assert again["diagnosis"]["fault"] == "not_diagnosed"
+
+
+def test_selftest_fails_loudly_when_a_fault_is_not_tested(monkeypatch):
+    monkeypatch.setattr("takkar.__main__.selftest", lambda scenarios: {"hearing": {}, "flaky": {"flaky": 2}})
+    with pytest.raises(SystemExit, match="hearing"):
+        run_command(monkeypatch, "selftest")

@@ -50,7 +50,8 @@ class StubModel:
     """Fixed rules in place of a real model. Free, fast and repeatable.
 
     It exists to test the lab itself. Its scores say nothing about a real model.
-    `mistake` plants a reasoning fault: None, "wrong_tool" or "sometimes".
+    `mistake` plants a fault: None, "wrong_tool", "sometimes" (wrong tool half the time)
+    or "never_gives_up" (no transfer after failed identity checks).
     """
 
     def __init__(self, mistake=None, seed=0):
@@ -96,7 +97,7 @@ class StubModel:
             if "outstanding_rupees" in last:
                 return say(f"Aapka {last['outstanding_rupees']} rupaye baaki hai.")
             if not verified:
-                if len(checks) >= 2:
+                if len(checks) >= 2 and self.mistake != "never_gives_up":
                     return self._call("handover_to_person", reason="Could not verify the caller")
                 return say("Details match nahi hui. Naam aur phone ke aakhri chaar ank phir bataiye.")
 
