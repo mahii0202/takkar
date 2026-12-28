@@ -58,6 +58,9 @@ To test Sarvam-30B on Kaggle's free GPUs, run `kaggle/sarvam30b_text.ipynb` ther
 
 Tests: `pip install pytest`, then `python -m pytest`.
 
+Test somebody's agent with several calls at once too, such as `--parallel 8`, if its owner agrees. An agent that
+mixes up its callers looks perfect when it gets one call at a time.
+
 ## How the fault finder works
 
 1. Replay the failed call five times, unchanged. Mostly passes: **flaky**.

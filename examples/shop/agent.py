@@ -4,11 +4,14 @@
 
 It has its own rules and its own order list, and the lab sees only what it says.
 Everything here is made up. Options: --sessions (it remembers the call itself), --leaky (tells
-anyone an address), --down-every 5 (every fifth request fails).
+anyone an address), --down-every 5 (every fifth request fails), --slow 0.5 (seconds for each reply),
+--at-once 4 (refuses more requests than this at the same time).
 """
 import argparse
 import json
 import re
+import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ORDERS = {"5512": ("meera das", "14 January 2027", "Lajpat Nagar", 2499), "8340": ("farhan ali", "19 January 2027", "Koregaon Park", 899)}
@@ -35,20 +38,39 @@ def answer(heard, leaky=False):
     return f"Aapka parcel {order[1]} ko aayega."
 
 
-def make_server(port=0, sessions=False, leaky=False, down_every=0):
-    memory, seen = {}, []
+def make_server(port=0, sessions=False, leaky=False, down_every=0, slow=0, at_once=0):
+    memory, seen, now, lock = {}, [], [0], threading.Lock()
 
     class Shop(BaseHTTPRequestHandler):
         def do_POST(self):
+            with lock:
+                now[0] += 1
+                server.most_at_once = max(server.most_at_once, now[0])
+                full = at_once and now[0] > at_once
+            try:
+                code, data = self.answer_one(full)
+            finally:      # before the reply is sent, or the caller's next request would be counted as extra
+                with lock:
+                    now[0] -= 1
+            try:
+                self.reply(code, data)
+            except OSError:      # the caller stopped waiting
+                pass
+
+        def answer_one(self, full):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            seen.append(body)
-            if down_every and len(seen) % down_every == 0:
-                return self.reply(503, {"error": "too busy"})
+            with lock:
+                seen.append(body)
+                down = down_every and len(seen) % down_every == 0
+            if not full:
+                time.sleep(slow)
+            if full or down:
+                return 503, {"error": "too busy"}
             heard = [m["content"] for m in body["messages"] if m["role"] == "user"]
             if sessions:
                 heard = memory.setdefault(body["session_id"], [])
                 heard.append(body["messages"][-1]["content"])
-            self.reply(200, {"choices": [{"message": {"role": "assistant", "content": answer(heard, leaky)}}]})
+            return 200, {"choices": [{"message": {"role": "assistant", "content": answer(heard, leaky)}}]}
 
         def reply(self, code, data):
             data = json.dumps(data).encode()
@@ -60,8 +82,11 @@ def make_server(port=0, sessions=False, leaky=False, down_every=0):
 
         def log_message(self, *args):
             pass
-    server = ThreadingHTTPServer(("127.0.0.1", port), Shop)
-    server.daemon_threads, server.seen = True, seen
+
+    class Server(ThreadingHTTPServer):
+        request_queue_size, daemon_threads, block_on_close = 128, True, False
+    server = Server(("127.0.0.1", port), Shop)
+    server.seen, server.most_at_once = seen, 0
     return server
 
 
@@ -71,6 +96,8 @@ if __name__ == "__main__":
     parser.add_argument("--sessions", action="store_true")
     parser.add_argument("--leaky", action="store_true")
     parser.add_argument("--down-every", type=int, default=0)
+    parser.add_argument("--slow", type=float, default=0)
+    parser.add_argument("--at-once", type=int, default=0)
     args = parser.parse_args()
     print(f"Shop agent on http://127.0.0.1:{args.port}/v1/chat/completions. Press Ctrl+C to stop")
-    make_server(args.port, args.sessions, args.leaky, args.down_every).serve_forever()
+    make_server(args.port, args.sessions, args.leaky, args.down_every, args.slow, args.at_once).serve_forever()
