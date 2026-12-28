@@ -8,15 +8,16 @@ from pathlib import Path
 from .checks import VERSION as CHECKS_VERSION, score
 from .compare import compare
 from .connectors import ChatAddress, DemoAgent
-from .formats import Calls, FormatError, check, load_run, load_scenarios, open_run, write_json
+from .formats import Calls, FormatError, check, load_run, load_scenarios, open_run, read_json, write_json
 from .llm import ChatModel
 from .report import as_text, build_report
 from .safe_web import BlockedAddress, WebError
 from .runner import describe_run, selftest, stub, test_agent, with_diagnosis
+from .speed import Stopwatch, as_table, compare_speed
 
 
 def write_report(folder, scenarios, run, calls):
-    results = with_diagnosis(calls, run["settings"]["replays"], "tools" in run["agent"]["repairs"])
+    results = with_diagnosis(calls, run["settings"]["replays"], "tools" in run["agent"]["repairs"], scenarios)
     report = build_report(run, results, scenarios)
     write_json(Path(folder) / "report.json", check(report, "report/1", "new report"))
     print("\n" + as_text(report))
@@ -47,13 +48,21 @@ def connect(args, scenarios):
 def run_command(args):
     scenarios = load_scenarios(args.scenarios)
     connector, confirmed = connect(args, scenarios)
-    planned = describe_run(scenarios, connector, args.seeds, args.replays, confirmed)
+    planned = describe_run(scenarios, connector, args.seeds, args.replays, confirmed, args.parallel)
     run, calls = open_run(args.out, planned, args.resume)
     if calls.dropped:
         print("The last saved call was cut off, so it will be made again")
     if calls.by_key:
         print(f"Continuing: {len(calls.by_key)} finished calls will not be repeated")
-    test_agent(scenarios, connector, args.seeds, args.replays, calls, lambda text: print(text, flush=True))
+    already = len(calls.by_key)
+    with Stopwatch() as watch:
+        test_agent(scenarios, connector, args.seeds, args.replays, calls, lambda text: print(text, flush=True), args.parallel)
+    if already:
+        print("No speed is saved, because this run was stopped and continued")
+    else:
+        write_json(Path(args.out) / "speed.json", check({
+            "format": "speed/1", "parallel": args.parallel, "calls": len(calls.by_key), "seconds": watch.seconds,
+            "gpu_memory_mb": watch.memory}, "speed/1", "new speed"))
     write_report(args.out, scenarios, run, calls)
 
 
@@ -80,6 +89,19 @@ def compare_command(args):
         raise SystemExit("These runs do not contain the same calls")
     pairs = [(a[k] == "pass", b[k] == "pass") for k in a if {a[k], b[k]} <= {"pass", "fail"}]
     print(json.dumps({**compare([x for x, _ in pairs], [y for _, y in pairs]), "skipped_errors": len(a) - len(pairs)}))
+
+
+def speed_command(args):
+    runs = []
+    for folder in args.folders:
+        file = Path(folder) / "speed.json"
+        if not file.exists():
+            raise SystemExit(f"{folder} has no speed.json, so its speed was not measured")
+        runs.append((*load_run(folder), check(read_json(file), "speed/1", file)))
+    for part in ("agent", "scenarios", "caller", "checks"):
+        if len({run["fingerprints"].get(part) for run, _, _ in runs}) > 1:
+            raise SystemExit(f"Not comparable: {part} is different")
+    print(as_table(compare_speed(runs)))
 
 
 def rescore_command(args):
@@ -128,6 +150,7 @@ def main():
     run.add_argument("--allow-local", action="store_true", help="also allow an agent on this computer, for our own tests")
     run.add_argument("--seeds", "--tries", type=int, default=1, help="tries per scenario, each with its own bad line")
     run.add_argument("--replays", type=int, default=5, help="replays per repair, 0 to skip diagnosis")
+    run.add_argument("--parallel", type=int, default=1, choices=range(1, 17), metavar="N", help="calls at once, 1 to 16")
     run.add_argument("--out", default="results/run", help="folder for this run")
     run.add_argument("--resume", action="store_true", help="continue a stopped run")
     command("selftest", selftest_command, "test the fault finder with planted faults")
@@ -135,6 +158,7 @@ def main():
     both = command("compare", compare_command, "compare two runs")
     both.add_argument("before")
     both.add_argument("after")
+    command("speed", speed_command, "compare the speed of runs made with more calls at once").add_argument("folders", nargs="+")
     again = command("rescore", rescore_command, "mark saved calls again with today's checks")
     again.add_argument("source")
     again.add_argument("target")

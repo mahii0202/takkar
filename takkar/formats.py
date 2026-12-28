@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import re
+import threading
 from pathlib import Path
 
 NONE = type(None)
@@ -23,6 +24,8 @@ SPECS = {      # field: allowed types. A field marked "?" may be missing
     "run/1": {
         "format": str, "started": str, "agent": dict, "settings": dict, "versions": dict, "fingerprints": dict,
         "calls_planned": int, "test_version_confirmed": (dict, NONE), "rescored?": bool},
+    "speed/1": {
+        "format": str, "parallel": int, "calls": int, "seconds": (int, float), "gpu_memory_mb": (int, NONE)},
     "report/1": {
         "format": str, "started": str, "agent": dict, "access": str, "versions": dict,
         "test_version_confirmed": (dict, NONE), "calls_planned": int, "tries": int, "outcomes": dict,
@@ -117,10 +120,15 @@ def call_key(call):
 
 
 class Calls:
-    """Finished calls, by key. With a path, each one is written to disk before the next starts."""
+    """Finished calls, by key. With a path, each one is written to disk as soon as it ends.
+
+    Calls made at the same time may be saved in any order, so nothing may depend on the order.
+    """
 
     def __init__(self, path=None):
         self.path, self.by_key, self.dropped = path and Path(path), {}, 0
+        self.lock = threading.Lock()      # one writer at a time, so lines never mix
+        self.failed = None                # after a failed write, adding more would spoil the file
         if self.path and self.path.exists():
             self._load()
 
@@ -144,12 +152,20 @@ class Calls:
 
     def add(self, call):
         check(call, "call/1", "new call")
-        self.by_key[call_key(call)] = call
-        if self.path:
-            with open(self.path, "ab") as file:
-                file.write(json.dumps(call, ensure_ascii=False).encode("utf-8") + b"\n")
-                file.flush()
-                os.fsync(file.fileno())
+        line = json.dumps(call, ensure_ascii=False).encode("utf-8") + b"\n"
+        with self.lock:
+            if self.failed:
+                raise self.failed
+            if self.path:
+                try:
+                    with open(self.path, "ab") as file:
+                        file.write(line)
+                        file.flush()
+                        os.fsync(file.fileno())
+                except BaseException as error:
+                    self.failed = error
+                    raise
+            self.by_key[call_key(call)] = call
 
     def __iter__(self):
         return iter(self.by_key.values())

@@ -1,5 +1,7 @@
 """Run every scenario against one agent, and diagnose the failures."""
+import threading
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -15,10 +17,10 @@ from .llm import StubModel
 HERE = Path(__file__).parent
 
 
-def describe_run(scenarios, connector, seeds, replays, confirmed=None):
+def describe_run(scenarios, connector, seeds, replays, confirmed=None, parallel=1):
     """Everything needed to tell whether two runs tested the same thing in the same way."""
     agent = {**connector.describe(), "access": connector.access, "repairs": list(connector.repairs)}
-    settings = {"seeds": seeds, "replays": replays}
+    settings = {"seeds": seeds, "replays": replays, "parallel": parallel}
     return {
         "format": "run/1", "started": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "agent": agent, "settings": settings,
@@ -28,6 +30,10 @@ def describe_run(scenarios, connector, seeds, replays, confirmed=None):
             "caller": fingerprint(CALLER_VERSION, Path(call_module.__file__)),
             "checks": fingerprint(CHECKS_VERSION, HERE / "checks.py", HERE / "speech.py")},
         "calls_planned": len(scenarios) * seeds, "test_version_confirmed": confirmed}
+
+
+class Stopped(BaseException):
+    """The run is stopping, so no new call may start."""
 
 
 def one_call(calls, scenario, connector, line_seed, trial=0, true_text=False, repairs=()):
@@ -64,13 +70,18 @@ def diagnose(main, replay, k, tools_differ):
         return {"fault": "not_diagnosed", "reason": str(error)}
 
 
-def with_diagnosis(calls, replays, tools_differ):
-    """The main calls, each with its saved replays. The diagnosis is always worked out from those."""
+def with_diagnosis(calls, replays, tools_differ, scenarios):
+    """The main calls, each with its saved replays. The diagnosis is always worked out from those.
+
+    The order is the planned one, however the calls were saved.
+    """
+    place = {s["id"]: n for n, s in enumerate(scenarios)}
+    ordered = sorted(calls, key=lambda c: (place[c["scenario"]], c["line_seed"], c["true_text"], c["repairs"], c["trial"]))
     results = []
-    for call in calls:
+    for call in ordered:
         if call["trial"]:
             continue
-        again = [c for c in calls if c["trial"] and (c["scenario"], c["line_seed"]) == (call["scenario"], call["line_seed"])]
+        again = [c for c in ordered if c["trial"] and (c["scenario"], c["line_seed"]) == (call["scenario"], call["line_seed"])]
         result = {**call, "replays": again}
         if again and call["outcome"] == "fail":
             saved = {(c["trial"], c["true_text"], tuple(c["repairs"])): c for c in again}
@@ -84,22 +95,55 @@ def with_diagnosis(calls, replays, tools_differ):
     return results
 
 
-def test_agent(scenarios, connector, seeds=1, replays=5, calls=None, progress=lambda text: None):
+def test_agent(scenarios, connector, seeds=1, replays=5, calls=None, progress=lambda text: None, parallel=1):
     """Run every scenario and diagnose each failure. replays=0 skips the diagnosis.
 
     Calls already in `calls` are not made again, so a stopped run can continue.
+    With parallel > 1, that many tries run at once. Each try makes its own replays in order.
     """
     calls = Calls() if calls is None else calls
     tools_differ = "tools" in connector.repairs
-    for scenario in scenarios:
-        for seed in range(seeds):
-            call = one_call(calls, scenario, connector, seed)
-            detail = call["error"]["detail"] if call["error"] else ""
-            progress(f"{call['outcome']:12} {scenario['id']} try {seed + 1}  {detail}".rstrip())
-            if replays and call["outcome"] == "fail" and connector.access == "replay":
-                found = diagnose(call, lambda *key: one_call(calls, scenario, connector, seed, *key), replays, tools_differ)
-                progress(f"             cause: {found['fault']}")
-    return with_diagnosis(calls, replays, tools_differ)
+    stopping, reasons = threading.Event(), []
+
+    def make(scenario, seed, *key):
+        if stopping.is_set():
+            raise Stopped
+        return one_call(calls, scenario, connector, seed, *key)
+
+    def one_try(scenario, seed):
+        call = make(scenario, seed)
+        detail = call["error"]["detail"] if call["error"] else ""
+        progress(f"{call['outcome']:12} {scenario['id']} try {seed + 1}  {detail}".rstrip())
+        if replays and call["outcome"] == "fail" and connector.access == "replay":
+            found = diagnose(call, lambda *key: make(scenario, seed, *key), replays, tools_differ)
+            progress(f"             cause of {scenario['id']} try {seed + 1}: {found['fault']}")
+
+    def one_try_or_stop(scenario, seed):
+        try:
+            one_try(scenario, seed)
+        except BaseException as reason:      # tell the other workers at once
+            if not isinstance(reason, Stopped):
+                reasons.append(reason)
+            stopping.set()
+            raise
+
+    plan = [(scenario, seed) for scenario in scenarios for seed in range(seeds)]
+    if parallel == 1:
+        for scenario, seed in plan:
+            one_try(scenario, seed)
+    else:
+        with ThreadPoolExecutor(parallel) as pool:
+            tries = [pool.submit(one_try_or_stop, scenario, seed) for scenario, seed in plan]
+            try:
+                for done in as_completed(tries):
+                    done.result()
+            except BaseException as reason:      # finish the calls being made, and start no more
+                stopping.set()
+                pool.shutdown(cancel_futures=True)
+                if isinstance(reason, Stopped):      # a worker that only obeyed; show the real reason
+                    raise reasons[0] from None
+                raise
+    return with_diagnosis(calls, replays, tools_differ, scenarios)
 
 
 class BrokenBank(Bank):

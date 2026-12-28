@@ -23,6 +23,8 @@ Needs Python 3.10 or later. There is nothing else to install.
 python -m takkar run --out results/a              # 10 calls with the stub agent
 python -m takkar run --out results/b --tries 20   # 20 tries per scenario, enough for a verdict
 python -m takkar run --out results/b --tries 20 --resume    # continue a stopped run
+python -m takkar run --out results/p --parallel 4 # 4 calls at the same time
+python -m takkar speed results/a results/p        # compare their speed
 python -m takkar report results/b                 # show the report again
 python -m takkar selftest               # break the agent on purpose, check the diagnosis
 python -m takkar compare results/a results/c
@@ -126,6 +128,7 @@ takkar/speech.py   plain text, false claims, phone style
 takkar/faults.py   fault finder
 takkar/formats.py  file formats, run folders, resume
 takkar/runner.py   run every scenario, diagnose failures, selftest
+takkar/speed.py    time a run, compare runs with more calls at once
 takkar/report.py   outcomes, verdicts and the report
 takkar/compare.py  version A against version B
 docs/results.md    every real result

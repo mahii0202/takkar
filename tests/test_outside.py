@@ -276,7 +276,7 @@ def test_the_confirmation_is_saved_and_shown_and_the_key_is_not(monkeypatch, tmp
     assert "Test Owner confirmed" in printed and "false claims cannot be checked from outside" in printed
     assert "No causes are shown" in printed
     files = list((tmp_path / "run").iterdir())
-    assert len(files) == 3 and not any("our-key" in f.read_text(encoding="utf-8") for f in files)
+    assert len(files) == 4 and not any("our-key" in f.read_text(encoding="utf-8") for f in files)
     assert server.requests[0][1]["Authorization"] == "Bearer our-key"
 
 
