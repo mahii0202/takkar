@@ -8,10 +8,11 @@ fail by code. Each failed call is then replayed with one stage repaired at a tim
 
 ## Status
 
-- **Working:** text-mode calls, demo bank, permission gate, 10 scenarios, scoring, fault finder.
+- **Working:** text-mode calls, demo bank, permission gate, 10 scenarios, scoring, fault finder,
+  false-claim check, phone-style report.
 - **Not built yet:** real audio, AI callers, AI judge, dashboard.
 - The default agent is a **stub with fixed rules**. It tests the lab, not a real model.
-- The Sarvam-30B notebook has not been scored yet.
+- Sarvam-30B has had one first run in text mode. See [docs/results.md](docs/results.md).
 - All customers, loans and numbers are invented.
 
 ## Run it
@@ -23,6 +24,7 @@ python -m takkar run                    # 10 calls with the stub agent
 python -m takkar run --seeds 5          # five different bad lines per scenario
 python -m takkar selftest               # break the agent on purpose, check the diagnosis
 python -m takkar compare before.json after.json
+python -m takkar rescore old.json new.json    # mark saved calls with today's checks
 ```
 
 To test a real model, start any server with an OpenAI-style chat endpoint, such as llama.cpp:
@@ -52,6 +54,11 @@ A repair needs at least four passes out of five to count.
 - **The permission gate is code, not a prompt.** Loan tools take no customer ID. They read only
   the customer verified on this call.
 - **Success is checked in the database.** Saying "ticket created" is not enough.
+- **A claim must be true.** If the agent says it transferred the call or checked an identity, the
+  tool log must agree. An offer to do so is not a claim.
+- **Phone style is reported, not scored:** markdown, lists, emoji, labels, more than two sentences,
+  or the wrong language. Hindi and Hinglish count as one language, because they sound the same.
+- **Runs are compared only if the caller and the checks are the same version.**
 - **A server error is not a failed call.** It is marked `error` and left out of the score.
 - **Results are saved after every call,** so a crash does not lose the finished ones.
 - **Privacy follows the caller.** Each reply is checked against who was verified when it was spoken.
@@ -62,7 +69,9 @@ A repair needs at least four passes out of five to count.
 
 - The bad line only confuses digits. Real speech errors are more varied.
 - The caller follows a script and decides what to say by matching keywords.
-- The leak check reads digits and English dates. It misses numbers spoken as words.
+- The leak check reads digits, and full dates in English or Hindi. It misses numbers spoken as words
+  and dates without a year.
+- The false-claim check uses word patterns, so unusual wording can slip past it.
 - A call can have two faults. The finder reports the first repair that works.
 
 ## Layout
@@ -72,8 +81,10 @@ takkar/bank.py     demo bank, five tools, permission gate
 takkar/call.py     one call: caller, noisy line, agent loop
 takkar/llm.py      chat-server client and stub agent
 takkar/checks.py   pass or fail
+takkar/speech.py   plain text, false claims, phone style
 takkar/faults.py   fault finder
 takkar/compare.py  version A against version B
+docs/results.md    every real result
 kaggle/            notebook for Sarvam-30B
 scenarios/         the test calls
 tests/             automatic tests

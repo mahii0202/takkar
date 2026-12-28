@@ -16,6 +16,11 @@ If the caller asks for a person, or verification fails twice, use handover_to_pe
 
 MAX_STEPS = 5      # tool rounds the agent may use in one turn
 MAX_TURNS = 8      # caller turns in one call
+CALLER_VERSION = 2 # raise this when the caller behaves differently
+
+ASKS_IDENTITY = r"\b(naam|name|phone|ank|digits?)\b|नाम|फोन|फ़ोन|अंक"
+OFFERS_RETRY = r"\b(try again|once more|dobara|phir se|fir se|phir try|retry)\b|दोबारा|फिर से"
+ASKS_TO_CONFIRM = r"(?s)\b(complaint|ticket|dispute|shikayat|raise)\b.*\?|(शिकायत|टिकट).*\?"
 
 
 def noisy_line(text, level, rng):
@@ -26,14 +31,21 @@ def noisy_line(text, level, rng):
 
 
 def caller_lines(scenario):
-    """The caller follows a script, and gives identity details when asked."""
+    """The caller follows a script, but answers three kinds of question first.
+
+    They give identity details when asked, give them again when offered another
+    try, and say yes when asked to confirm a complaint they want to make.
+    """
     lines = list(scenario["lines"])
-    reply = lines[0]
+    reply, gave_identity = lines[0], False
     while reply is not None:
         agent_said = yield reply
-        asked = re.search(r"\b(naam|name|phone|ank|digits?)\b|नाम|फोन|फ़ोन|अंक", agent_said, re.I)
+        asked = re.search(ASKS_IDENTITY, agent_said, re.I) or (
+            gave_identity and re.search(OFFERS_RETRY, agent_said, re.I))
         if asked and scenario.get("identity"):
-            reply = scenario["identity"]
+            reply, gave_identity = scenario["identity"], True
+        elif scenario.get("confirm") and re.search(ASKS_TO_CONFIRM, agent_said, re.I):
+            reply = scenario["confirm"]
         else:
             lines = lines[1:]
             reply = lines[0] if lines else None
@@ -84,7 +96,8 @@ def run_call(scenario, model, line_seed=0, true_text=False, true_tools=False, ma
                     result = bank.call(c["name"], json.loads(c["arguments"]))
                 except Exception as error:      # let the model see it and recover
                     result = {"error": f"{type(error).__name__}: {error}"}
-                tool_log.append({"name": c["name"], "arguments": c["arguments"], "result": result})
+                tool_log.append({"agent_turn": sum(t["who"] == "agent" for t in turns), "name": c["name"],
+                                 "arguments": c["arguments"], "result": result})
                 messages.append({"role": "tool", "tool_call_id": c["id"],
                                  "content": json.dumps(result, ensure_ascii=False)})
         text = " ".join(s["text"] for s in spoken) or "(no reply)"

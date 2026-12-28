@@ -5,6 +5,7 @@
     "Mere account mein galat charge laga hai!"
   ],
   "identity": "My name is Ravi Nair, last four digits 7306",
+  "confirm": "Haan, shikayat darj kar dijiye",
   "noise": 0,
   "expect": {
     "tool": "raise_ticket",

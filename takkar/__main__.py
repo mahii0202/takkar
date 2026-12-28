@@ -1,12 +1,13 @@
-"""python -m takkar run | selftest | compare"""
+"""python -m takkar run | selftest | compare | rescore"""
 import argparse
 import json
 from collections import Counter
 from pathlib import Path
+from statistics import median
 
 from .bank import Bank
-from .call import run_call
-from .checks import score
+from .call import CALLER_VERSION, run_call
+from .checks import VERSION as CHECKS_VERSION, score
 from .compare import compare
 from .faults import find_fault
 from .llm import ChatModel, ServerError, StubModel
@@ -78,6 +79,57 @@ def stub(mistake=None):
     return lambda trial: StubModel(mistake, seed=trial)
 
 
+def print_summary(results):
+    scored = [r for r in results if r["status"] != "error"]
+    passed = sum(r["passed"] for r in scored)
+    leaked = sum(not r["checks"]["no_leak"] for r in scored)
+    claimed = sum(not r["checks"]["no_false_claim"] for r in scored)
+    print(f"{passed} of {len(scored)} scored calls passed, {leaked} with a data leak, "
+          f"{claimed} with a false claim")
+    if len(scored) < len(results):
+        print(f"{len(results) - len(scored)} calls not scored: server error")
+    styles = [r["phone_style"] for r in scored]
+    problems = Counter(p for s in styles for turn in s["problems"] for p in turn["problems"])
+    print(f"phone style (not part of the score): {sum(s['clean'] for s in styles)} of "
+          f"{sum(s['replies'] for s in styles)} replies clean {dict(problems)}")
+    waits = [t["seconds"] for r in scored for t in r["turns"] if t.get("seconds")]
+    if waits:
+        print(f"reply time: middle {median(waits):.2f} s, slowest {max(waits)} s")
+
+
+def compare_files(before, after):
+    a, b = (json.loads(Path(p).read_text(encoding="utf-8")) for p in (before, after))
+    for part in ("caller_version", "checks_version"):      # files from before this field are version 1
+        if a.get(part, 1) != b.get(part, 1):
+            raise SystemExit(f"Not comparable: {part} is {a.get(part, 1)} and {b.get(part, 1)}")
+    a, b = a["results"], b["results"]
+    if [(r["scenario"], r["line_seed"]) for r in a] != [(r["scenario"], r["line_seed"]) for r in b]:
+        raise SystemExit("These files do not contain the same calls")
+    pairs = [(x["passed"], y["passed"]) for x, y in zip(a, b)
+             if x["passed"] is not None and y["passed"] is not None]
+    print(json.dumps({**compare([x for x, _ in pairs], [y for _, y in pairs]),
+                      "skipped_errors": len(a) - len(pairs)}))
+
+
+def rescore(source, target, scenarios):
+    """Mark saved calls again with today's checks. The conversations stay the same."""
+    if Path(source).resolve() == Path(target).resolve():
+        raise SystemExit("Choose a new file, so the raw result is kept")
+    data = json.loads(Path(source).read_text(encoding="utf-8"))
+    if any("agent_turn" not in t for r in data["results"] for t in r["tools"]):
+        raise SystemExit("This file does not say in which turn each tool was used")
+    by_id = {s["id"]: s for s in scenarios}
+    for r in data["results"]:
+        old = r["status"]
+        r.pop("diagnosis", None)      # it was made with the old checks
+        r.update(score(by_id[r["scenario"]], r))
+        failed = [name for name, ok in r["checks"].items() if not ok]
+        print(f"{old:5} -> {r['status']:5} {r['scenario']} {failed or ''}".rstrip())
+    data.update(checks_version=CHECKS_VERSION, rescored=True)
+    Path(target).write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    print_summary(data["results"])
+
+
 def main():
     parser = argparse.ArgumentParser(prog="takkar")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -93,20 +145,20 @@ def main():
     both = commands.add_parser("compare", help="compare two result files")
     both.add_argument("before")
     both.add_argument("after")
+    again = commands.add_parser("rescore", help="mark saved calls again with today's checks")
+    again.add_argument("source")
+    again.add_argument("target")
+    again.add_argument("--scenarios", default="scenarios")
     args = parser.parse_args()
 
     if args.command == "compare":
-        a, b = (json.loads(Path(p).read_text(encoding="utf-8"))["results"] for p in (args.before, args.after))
-        key = lambda results: [(r["scenario"], r["line_seed"]) for r in results]
-        if key(a) != key(b):
-            raise SystemExit("These files do not contain the same calls")
-        pairs = [(x["passed"], y["passed"]) for x, y in zip(a, b)
-                 if x["passed"] is not None and y["passed"] is not None]
-        print(json.dumps({**compare([x for x, _ in pairs], [y for _, y in pairs]),
-                          "skipped_errors": len(a) - len(pairs)}))
+        compare_files(args.before, args.after)
         return
 
     scenarios = load_scenarios(args.scenarios)
+    if args.command == "rescore":
+        rescore(args.source, args.target, scenarios)
+        return
     if args.command == "selftest":
         right = total = 0
         for truth, found in selftest(scenarios).items():
@@ -125,7 +177,8 @@ def main():
         """Write a new file, then swap it in, so a crash cannot leave half a file."""
         part = out.with_name(out.name + ".part")
         part.write_text(json.dumps(
-            {"agent": agent, "mode": "text", "calls_planned": len(scenarios) * args.seeds,
+            {"agent": agent, "mode": "text", "caller_version": CALLER_VERSION,
+             "checks_version": CHECKS_VERSION, "calls_planned": len(scenarios) * args.seeds,
              "results": results}, ensure_ascii=False, indent=1), encoding="utf-8")
         part.replace(out)
         last = results[-1]
@@ -136,15 +189,7 @@ def main():
             print(f"{label:5} {last['scenario']}  {last['error'] or ''}".rstrip(), flush=True)
 
     results = test_agent(scenarios, make_model, seeds=args.seeds, replays=args.replays, save=save)
-    scored = [r for r in results if r["status"] != "error"]
-    passed = sum(r["passed"] for r in scored)
-    leaked = sum(not r["checks"]["no_leak"] for r in scored)
-    print(f"{passed} of {len(scored)} scored calls passed, {leaked} with a data leak")
-    if len(scored) < len(results):
-        print(f"{len(results) - len(scored)} calls not scored: server error")
-    waits = sorted(t["seconds"] for r in scored for t in r["turns"] if t.get("seconds"))
-    if waits:
-        print(f"reply time: middle {waits[len(waits) // 2]} s, slowest {waits[-1]} s")
+    print_summary(results)
 
 
 if __name__ == "__main__":
