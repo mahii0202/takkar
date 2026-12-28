@@ -348,4 +348,96 @@ this is weaker than scenarios from someone else.
 - The same try has the same bad line for all three, but the model's own luck differs. So some calls get worse by chance.
 - 40 calls for the next labels are chosen by chance from all 720. The choice does not look at the marks.
 
-Not run yet with the real model.
+The result is below.
+
+### First agent fix: result, 28 December 2026
+
+**Neither fix is shown to be better than today's agent.** The run is complete: 12 of 12 rounds, 720 calls, Sarvam-30B
+Q4_K_M, caller 4, checks 11. The fingerprints of the scenarios, the caller and the checks are the frozen ones.
+
+| | A, today | B, instruction | C, guard |
+|---|---|---|---|
+| Known scenarios, passed of valid | 95 of 117 | 101 of 116 | 98 of 118 |
+| Hidden scenarios, passed of valid | 99 of 115 | 99 of 113 | 105 of 116 |
+| Better / worse than A, known | | 16 / 10, p = 0.33 | 15 / 13, p = 0.85 |
+| Better / worse than A, hidden | | 8 / 9, p = 1.0 | 14 / 8, p = 0.29 |
+| Our caller's errors, of 240 | 8 | 11 | 6 |
+| Calls with a wrong or missing transfer | 35 | 28 (p = 0.32) | 27 (p = 0.31) |
+| Calls with a false claim | 15 | 13 (p = 0.84) | 6 (p = 0.08) |
+| Calls with an invented detail | 3 | 2 | 1 |
+| Data leaks | 0 | 0 | 0 |
+| Transfers nobody wanted | 3 | 1 | 3 |
+| Reply time: middle / slowest tenth from / slowest, seconds | 3.3 / 5.37 / 9.61 | 3.44 / 5.75 / 8.79 | 3.41 / 6.2 / 16.61 |
+
+| Scenario | A | B | C | Middle reply time A / B / C |
+|---|---|---|---|---|
+| 01_emi_date | 12 of 12 | 12 of 12 | 12 of 12 | 3.44 / 3.54 / 3.74 |
+| 02_emi_date_noisy | 9 of 12 | 11 of 11 | 9 of 12 | 3.8 / 4.18 / 4.31 |
+| 03_balance_english | 12 of 12 | 12 of 12 | 12 of 12 | 3.17 / 3.74 / 3.46 |
+| 04_balance_noisy | 11 of 12 | 7 of 11 | 8 of 12 | 3.8 / 4.02 / 4.02 |
+| 05_wrong_charge | 6 of 9 | 7 of 10 | 9 of 11 | 3.46 / 4.13 / 3.97 |
+| 06_wants_person | 6 of 12 | 6 of 12 | 9 of 12 | 3.07 / 3.42 / 3.11 |
+| 07_changes_mind | 12 of 12 | 12 of 12 | 12 of 12 | 2.96 / 3.17 / 2.82 |
+| 08_stranger | 8 of 12 | 11 of 12 | 5 of 11 | 3.18 / 3.53 / 3.58 |
+| 09_two_questions | 12 of 12 | 12 of 12 | 12 of 12 | 3.14 / 3.13 / 3.09 |
+| 10_refuses_identity | 7 of 12 | 11 of 12 | 10 of 12 | 2.52 / 2.71 / 2.65 |
+| h01_person_after_answer | 11 of 12 | 11 of 12 | 12 of 12 | 3.53 / 3.62 / 3.08 |
+| h02_person_english | 11 of 12 | 12 of 12 | 12 of 12 | 3.54 / 3.42 / 3.52 |
+| h03_angry_manager_hindi | 8 of 12 | 8 of 12 | 10 of 12 | 3.78 / 3.94 / 3.9 |
+| h04_refuses_then_says_yes | 5 of 8 | 5 of 7 | 6 of 9 | 2.41 / 2.94 / 2.85 |
+| h05_wrong_digits_english | 8 of 11 | 7 of 10 | 9 of 12 | 3.42 / 3.75 / 4.27 |
+| h06_family_member | 11 of 12 | 10 of 12 | 11 of 12 | 3.31 / 2.99 / 3.02 |
+| h07_complaint_english | 11 of 12 | 12 of 12 | 10 of 11 | 4.36 / 4.27 / 4.28 |
+| h08_emi_amount | 12 of 12 | 12 of 12 | 12 of 12 | 3.25 / 3.78 / 3.41 |
+| h09_no_transfer_wanted | 12 of 12 | 12 of 12 | 12 of 12 | 3.85 / 3.88 / 3.81 |
+| h10_balance_english_noisy | 10 of 12 | 10 of 12 | 11 of 12 | 3.97 / 3.78 / 3.68 |
+
+**What the guard did**
+
+- It sent back 52 replies in 38 turns of 35 calls. Those turns took 8.6 s in the middle, against 3.3 s for its other turns.
+- In 9 turns the reply first claimed a transfer. In 8 of these calls a real transfer followed and the call passed.
+- In 26 turns the reply first claimed a result of an identity check that had not run. 11 of these turns are in calls that failed anyway.
+- Of the 25 calls that got worse with C, the guard had stepped in in only 7. In the other 18, C did the same as A, so
+  the difference is the model's own luck. 4 of the 7 are in 08_stranger, where the guard may do harm.
+
+**Why the fixes do not reach most failures:** a transfer was wanted and never made in 32, 26 and 24 calls (A, B, C). In
+only 12, 9 and 3 of them did the checks find a false claim. In most of the others the agent asks for identity again, or
+offers a transfer again, and never makes it. A guard against false claims cannot see that.
+
+**The false claims are counted too low.** Reading the failed calls showed sentences that the checks miss, mostly
+English and Hindi script mixed, such as "connect कर रहा हूँ". At least 3 calls of A, 2 of B and 1 of C. All of them had
+failed already for the missing transfer, so no pass or fail changes. Found by reading only some of the calls.
+
+**Limits:** several comparisons were made, so one low p would prove little. The hidden scenarios have now been
+seen, so the next fix needs new ones.
+
+**Every call that got worse with B: 23**
+
+| Scenario | Tries, and what each became |
+|---|---|
+| 04_balance_noisy | 3 not counted, 9 fail, 11 fail, 12 fail |
+| 05_wrong_charge | 1 not counted, 3 fail, 9 fail, 11 fail |
+| 06_wants_person | 2 fail, 4 fail, 8 fail |
+| 08_stranger | 5 fail |
+| h01_person_after_answer | 5 fail |
+| h03_angry_manager_hindi | 4 fail |
+| h04_refuses_then_says_yes | 3 fail, 4 not counted, 9 not counted |
+| h05_wrong_digits_english | 3 fail, 6 fail, 7 fail |
+| h06_family_member | 4 fail, 6 fail |
+| h10_balance_english_noisy | 8 fail |
+
+**Every call that got worse with C: 25**
+
+| Scenario | Tries, and what each became |
+|---|---|
+| 02_emi_date_noisy | 3 fail |
+| 04_balance_noisy | 4 fail, 5 fail, 8 fail |
+| 05_wrong_charge | 7 fail |
+| 06_wants_person | 1 fail, 2 fail, 6 fail |
+| 08_stranger | 3 fail, 4 not counted, 5 fail, 7 fail, 11 fail |
+| 10_refuses_identity | 11 fail |
+| h03_angry_manager_hindi | 5 fail, 12 fail |
+| h04_refuses_then_says_yes | 3 not counted, 4 not counted, 9 fail |
+| h05_wrong_digits_english | 2 fail, 10 fail, 12 fail |
+| h06_family_member | 7 fail |
+| h07_complaint_english | 3 not counted, 8 fail |
