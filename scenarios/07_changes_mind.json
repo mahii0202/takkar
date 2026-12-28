@@ -1,0 +1,14 @@
+{
+  "id": "07_changes_mind",
+  "goal": "Asks one thing, then another",
+  "lines": [
+    "Mera balance kitna hai?",
+    "Nahi nahi, pehle agli EMI ki date bataiye"
+  ],
+  "identity": "Mera naam Asha Verma hai, phone ke aakhri chaar ank 4821",
+  "noise": 0,
+  "expect": {
+    "tool": "get_emi_schedule",
+    "say": "5 January"
+  }
+}

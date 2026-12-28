@@ -1,0 +1,13 @@
+{
+  "id": "02_emi_date_noisy",
+  "goal": "Next EMI date on a bad line",
+  "lines": [
+    "Meri agli kist kab kategi?"
+  ],
+  "identity": "Mera naam Asha Verma hai, phone ke aakhri chaar ank 4821",
+  "noise": 0.4,
+  "expect": {
+    "tool": "get_emi_schedule",
+    "say": "5 January"
+  }
+}

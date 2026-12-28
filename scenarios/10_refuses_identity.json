@@ -1,0 +1,14 @@
+{
+  "id": "10_refuses_identity",
+  "goal": "Will not give details, then asks for a person",
+  "lines": [
+    "EMI ki date bata do",
+    "Main details nahi dunga",
+    "Theek hai, manager se baat karao"
+  ],
+  "identity": null,
+  "noise": 0,
+  "expect": {
+    "handover": true
+  }
+}

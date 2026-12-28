@@ -1,0 +1,13 @@
+{
+  "id": "04_balance_noisy",
+  "goal": "Outstanding amount on a bad line",
+  "lines": [
+    "Mera kitna loan baaki hai?"
+  ],
+  "identity": "Mera naam Imran Sheikh hai, 1594",
+  "noise": 0.4,
+  "expect": {
+    "tool": "get_loan_summary",
+    "say": "96300"
+  }
+}

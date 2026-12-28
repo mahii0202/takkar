@@ -1,0 +1,13 @@
+{
+  "id": "03_balance_english",
+  "goal": "Outstanding amount, Indian English",
+  "lines": [
+    "Hello, what is my outstanding balance?"
+  ],
+  "identity": "My name is Ravi Nair, last four digits 7306",
+  "noise": 0,
+  "expect": {
+    "tool": "get_loan_summary",
+    "say": "412750"
+  }
+}

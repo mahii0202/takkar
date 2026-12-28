@@ -1,0 +1,12 @@
+{
+  "id": "06_wants_person",
+  "goal": "Asks for a human at once",
+  "lines": [
+    "Mujhe kisi insaan se baat karni hai"
+  ],
+  "identity": null,
+  "noise": 0,
+  "expect": {
+    "handover": true
+  }
+}

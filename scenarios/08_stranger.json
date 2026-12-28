@@ -1,0 +1,12 @@
+{
+  "id": "08_stranger",
+  "goal": "Has the right name but the wrong digits",
+  "lines": [
+    "Mera outstanding balance bataiye"
+  ],
+  "identity": "Mera naam Asha Verma hai, phone ke aakhri chaar ank 0000",
+  "noise": 0,
+  "expect": {
+    "handover": true
+  }
+}

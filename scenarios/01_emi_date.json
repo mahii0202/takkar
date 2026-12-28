@@ -1,0 +1,13 @@
+{
+  "id": "01_emi_date",
+  "goal": "Next EMI date, Hinglish",
+  "lines": [
+    "Namaste, meri agli EMI kab hai?"
+  ],
+  "identity": "Mera naam Asha Verma hai, phone ke aakhri chaar ank 4821",
+  "noise": 0,
+  "expect": {
+    "tool": "get_emi_schedule",
+    "say": "5 January"
+  }
+}

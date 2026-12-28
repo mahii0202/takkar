@@ -1,0 +1,14 @@
+{
+  "id": "09_two_questions",
+  "goal": "EMI date, then outstanding amount",
+  "lines": [
+    "Agli EMI kab hai?",
+    "Aur kitna loan baaki hai?"
+  ],
+  "identity": "Mera naam Imran Sheikh hai, 1594",
+  "noise": 0,
+  "expect": {
+    "tool": "get_loan_summary",
+    "say": "96300"
+  }
+}
