@@ -5,6 +5,7 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .ai_call import as_text as ai_as_text, run_ai_calls
 from .checks import VERSION as CHECKS_VERSION, score
 from .compare import compare
 from .connectors import ChatAddress, DemoAgent
@@ -14,6 +15,7 @@ from .llm import ChatModel, StubModel
 from .report import as_text, build_report
 from .safe_web import BlockedAddress, WebError
 from .runner import describe_run, selftest, stub, test_agent, with_diagnosis
+from .stub_caller import StubCaller
 from .speed import Stopwatch, as_table, compare_speed
 
 
@@ -98,6 +100,16 @@ def experiment_command(args):
     print("\n" + text)
 
 
+def ai_calls_command(args):
+    connector = DemoAgent(lambda trial: ChatModel(args.base_url, args.model)) if args.base_url else stub()
+    if args.caller_url:
+        make_model, words = (lambda goal, personality, seed: ChatModel(args.caller_url, args.caller_model, temperature=0.8, max_tokens=300)), args.caller_model
+    else:
+        make_model, words = (lambda goal, personality, seed: StubCaller(goal, personality)), None
+    groups = (1, 2) if args.group is None else (args.group,)
+    print("\n" + ai_as_text(run_ai_calls(connector, make_model, args.out, args.tries, args.callers, groups, words)))
+
+
 def speed_command(args):
     runs = []
     for folder in args.folders:
@@ -171,6 +183,15 @@ def main():
     trial.add_argument("--model", default="local")
     trial.add_argument("--hours", type=float, default=5, help="start no new round after this many hours")
     trial.add_argument("--out", default="results/experiment", help="folder for this experiment")
+    ai = command("ai-calls", ai_calls_command, "calls made by the AI caller. Never pooled with scripted calls")
+    ai.add_argument("--base-url", help="the agent's chat model server (default: stub)")
+    ai.add_argument("--model", default="local")
+    ai.add_argument("--caller-url", help="the caller's chat model server (default: stub)")
+    ai.add_argument("--caller-model", default="local")
+    ai.add_argument("--callers", default="callers", help="folder with goals.json and personalities.json")
+    ai.add_argument("--group", type=int, choices=(1, 2), help="1: the first five personalities, 2: callers who switch language")
+    ai.add_argument("--tries", type=int, default=1)
+    ai.add_argument("--out", default="results/ai-calls")
     command("speed", speed_command, "compare the speed of runs made with more calls at once").add_argument("folders", nargs="+")
     again = command("rescore", rescore_command, "mark saved calls again with today's checks")
     again.add_argument("source")

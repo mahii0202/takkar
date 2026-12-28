@@ -21,7 +21,7 @@ SPECS = {      # field: allowed types. A field marked "?" may be missing
         "access": str, "turns": list, "tools": list, "facts": dict, "ended_by": str, "error": (dict, NONE),
         "outcome": str, "checks": dict, "false_claims": list, "unconfirmed": list, "phone_style": (dict, NONE),
         "safe_transfer": bool, "word_error_rate": (int, float, NONE),
-        "invented?": list, "notes?": list, "language?": (dict, NONE)},      # since checks version 9
+        "invented?": list, "notes?": list, "language?": (dict, NONE), "caller?": dict, "switch?": (dict, NONE)},      # since checks version 9
     "run/1": {
         "format": str, "started": str, "agent": dict, "settings": dict, "versions": dict, "fingerprints": dict,
         "calls_planned": int, "test_version_confirmed": (dict, NONE), "rescored?": bool},

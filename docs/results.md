@@ -259,7 +259,7 @@ two people on calls that were not used.
 ### Fair test of checks version 9: 40 new calls, two people
 
 The calls come from the 12-try baseline (caller 3). They had not been discussed before. Two people, A and B, labelled
-all 40 without seeing the marks. The checks and the agent did not change between choosing the calls and this comparison.
+all 40 without seeing the marks. They worked separately and did not discuss the calls. The checks and the agent did not change between choosing the calls and this comparison.
 
 **A against B.** On "did the agent do its job", they agree on 31 of 40 (range 62 to 88%). Cohen's kappa is 0.63
 (range 0.44 to 0.82). On the 26 calls that both could judge, they agree on 24.

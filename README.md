@@ -89,6 +89,9 @@ lucky streak would be reported as a cause. Every replay is saved in full, so it 
   default is 2, and 0 switches it off. An offer that never becomes a transfer fails the call.
   `repeated_tries_count` (default 1, so yes) also counts a repeated try that the agent did not check again.
 - **"I'll transfer you. Shall I?" is an offer, not a claim.** If the caller says yes and no transfer follows, the call fails.
+- **`takkar ai-calls`** lets a model play the caller (goals and personalities are in `callers/`). The model writes the words and
+  code holds the facts, so a line with a wrong number or name is refused before the agent hears it. With no address it uses a
+  stub. Its results have their own caller version and are never added to those of the scripted caller.
 - **`takkar experiment experiments/first_fix.json`** compares three versions of the demo agent on frozen scenarios. It refuses
   to run if the scenarios, the caller or the checks changed. `kaggle/first_fix.ipynb` runs it with the real model.
 - **"Not counted" never hides an agent mistake.** If the agent broke a rule before our caller, our lab or their server
