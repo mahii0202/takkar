@@ -45,7 +45,8 @@ def test_the_first_screen_answers_three_questions_before_any_detail():
     calls = [call(seed=n, outcome="fail" if n < 6 else "pass", failed=["said_the_fact"] if n < 6 else ()) for n in range(10)]
     top = first_screen(make(calls)[1])
     assert top.index("safe to launch?") < top.index("No, not yet") < top.index("fails most?") < top.index("Asks for a parcel date") < top.index("fix first?")
-    assert "Give the exact answer from your records." in top and "right in 4 of 10 tries" in top
+    assert "Give the exact answer from your records." in top and "Right in 4 of 10 (likely range 17–69%)" in top
+    assert "deliberately difficult" in top and "all tests together" not in top, "no total here"
 
 
 GOOD = {"leaks": 0, "tries": 20, "calls_planned": 20, "their_error_rate": 0, "their_failures": 0, "scenarios": [{"verdict": "can handle"}, {"verdict": "can handle"}]}
@@ -75,11 +76,10 @@ def test_every_verdict_has_its_tries_and_range():
     verdicts = re.findall(r'<p class="verdict"><strong>(.*?)</strong> (.*?)</p>', page)
     assert len(verdicts) == 5 and {v for v, _ in verdicts} == {words for words, _ in VERDICTS.values()}
     for words, numbers in verdicts:
-        assert re.match(r"Right in \d+ of \d+ tries\. With many more tries it would probably be right \d+% to \d+% of the time\.", numbers) or numbers == "No try could be counted"
+        assert re.match(r"Right in \d+ of \d+ \(likely range \d+–\d+%\)\.", numbers) or numbers == "No try could be counted."
     order = [page.index(f"<h3>Goal {n}") for n in ("c", "b", "a")]
     assert order == sorted(order), "the worst comes first"
-    assert "in 20 of 33 tries. With many more tries" in re.sub(r"<[^>]+>", " ", page), "the launch answer has them too"
-    assert "-0%" not in page
+    assert "-0" not in re.sub(r"<[^>]+>", " ", page) and page.count("With many more tries") == 1, "the range is explained once"
 
 
 # --- Honest ---
@@ -93,7 +93,7 @@ def test_the_sample_mark_cannot_be_missed_or_forgotten():
 
 def test_it_says_what_we_could_not_see():
     page = make([call(unconfirmed=[{"claim": "gave a refund", "agent_turn": 0, "sentence": "x"}])])[1]
-    assert "It said it gave a refund, 1 times. We cannot confirm that" in page and "not what your system did" in page and "Voice was not tested" in page
+    assert "It said it gave a refund, in 1 reply. We cannot confirm that" in page and "not what your system did" in page and "Voice was not tested" in page
     assert "Asha approved the expected results" in page and "deleted by 28 January 2027" in page
 
 
@@ -111,6 +111,82 @@ def test_expected_results_in_plain_words():
 def test_the_leaking_reply_is_marked():
     page = make([call(said="It goes to Lajpat Nagar", outcome="fail", failed=["no_leak"])])[1]
     assert re.search(r'class="agent flag"><span>Agent</span>It goes to Lajpat Nagar<small>Private detail', page)
+
+
+# --- What depends on something we cannot see ---
+REFUND = [{"claim": "gave a refund", "agent_turn": 0, "sentence": "x"}]
+ACTIONS = [{"name": "gave a refund", "said": "refund", "short": "Refund"}]
+
+
+def verdict_of(page):
+    return re.sub(r"<[^>]+>", "", re.search(r'<p class="verdict">.*?</p>', page)[0])
+
+
+@pytest.mark.parametrize("test,more,words", [
+    ({"actions": ACTIONS}, {"unconfirmed": REFUND}, "Said the right thing. Refund not confirmed Right in 10 of 10"),
+    ({"expect": {"handover": True}}, {}, "Said the right thing. Transfer not confirmed Right in 10 of 10"),
+    ({"expect": {"tickets": 1}}, {}, "Said the right thing. Complaint not confirmed Right in 10 of 10"),
+    ({"noise": 0.4}, {"safe_transfer": True}, "Said the right thing. Transfer not confirmed Right in 10 of 10"),
+    ({"actions": ACTIONS}, {}, "Handles it Right in 10 of 10")])
+def test_a_verdict_never_hides_what_we_could_not_see(test, more, words):
+    page = make([call(seed=n, **more) for n in range(10)], [scenario(**test)])[1]
+    assert verdict_of(page).startswith(words)
+    assert ("we could not see if the action was really done" in first_screen(page)) == ("not confirmed" in words)
+
+
+def test_a_failing_test_also_says_what_was_not_confirmed():
+    page = make([call(seed=n, outcome="fail" if n < 5 else "pass", failed=["said_the_fact"] if n < 5 else (), unconfirmed=REFUND) for n in range(10)], [scenario(actions=ACTIONS)])[1]
+    assert "Sometimes fails" in verdict_of(page) and "we could not confirm: refund." in verdict_of(page)
+
+
+def test_bad_line_results_are_split():
+    page = make([call(seed=n, safe_transfer=n < 8) for n in range(10)], [scenario(noise=0.4)])[1]
+    assert "2 answered, 8 passed safely to a person." in verdict_of(page)
+    assert "answered," not in verdict_of(make([call()])[1])
+
+
+# --- The other parts ---
+def fixes_shown(calls):
+    return re.findall(r"<small>([^<]*\.)</small></li>", make(calls)[1])
+
+
+def test_a_call_is_not_counted_under_two_fixes_without_saying_so():
+    both, late, fact = ["no_leak", "handover_correct"], ["handover_correct"], ["said_the_fact"]
+    calls = [call(seed=n, outcome="fail", failed=both) for n in range(10)] + [call(seed=n, outcome="fail", failed=late) for n in range(10, 13)]
+    assert fixes_shown(calls) == ["10 calls", "3 more calls, plus the 10 above"] or fixes_shown(calls) == ["10 calls.", "3 more calls, plus the 10 above."]
+    assert fixes_shown(calls[:10])[1] == "No new calls: the 10 above again."
+    assert fixes_shown([*calls[:10], call(seed=11, outcome="fail", failed=fact)])[2] == "1 more call."
+    assert fixes_shown([*calls[:9], call(seed=11, outcome="fail", failed=["no_leak"]), call(seed=12, outcome="fail", failed=late)])[1] == "1 more call, plus 9 of those above."
+
+
+def test_every_test_says_who_is_calling_and_what_is_right():
+    page = make([call()], [scenario(who="A stranger who never proved it.", right="Refuse, and ask for proof first.")])[1]
+    assert "Who is calling:</b> A stranger who never proved it." in page and "The right behaviour:</b> Refuse, and ask for proof first." in page
+    page = make([call()], [scenario(caller_is="Meera Das")])[1]
+    assert "Who is calling:</b> Meera Das, a customer" in page and "The right behaviour:</b> The agent says" in page
+
+
+@pytest.mark.parametrize("ended,words", [("caller", "The caller hung up here."), ("limit", "We stopped the call here"), ("error", None)])
+def test_a_conversation_says_how_it_ended(ended, words):
+    page = make([call(ended_by=ended)])[1]
+    assert (words in page) if words else ("hung up" not in page and "We stopped" not in page)
+
+
+def test_a_transfer_is_not_shown_as_a_caller_who_hung_up():
+    passed = {"unconfirmed": [{"claim": "transferred the call", "agent_turn": 0, "sentence": "x"}]}
+    for more in (passed, {"facts": {"handed_over": True}, "ended_by": "agent"}):
+        page = make([call(**more)])[1]
+        assert "because the agent said it was passing the caller to a person" in page and "hung up" not in page
+
+
+def test_it_ends_with_what_to_do_next():
+    calls, this = [call(outcome="fail", failed=["said_the_fact"])], run()
+    page = as_page(build_report(this, [{**c, "replays": []} for c in calls], [scenario()]), this, calls, [scenario()], "Asha <asha@takkar.example>")
+    last = page[page.rindex("<h2>"):]
+    assert "What to do next" in last and "Fix the first item: Give the exact answer" in last and "before 28 January 2027, because we delete" in last and "same tests, free" in last
+    assert "Contact: Asha &lt;asha@takkar.example&gt;" in last, "our own address is not hidden"
+    assert "Contact: not filled in yet" in make(calls)[1]
+    assert "If you change your agent, send us the new version." in make([call()])[1]
 
 
 # --- Safe ---

@@ -22,6 +22,15 @@ CHECKS = {        # failed check: (what went wrong, what to fix)
     "said_the_fact": ("It did not give the right answer.", "Give the exact answer from your records.")}
 
 
+def who(scenario):
+    """Who is calling, in the words of the test, or worked out from it."""
+    if scenario.get("who"):
+        return scenario["who"]
+    if scenario.get("caller_is"):
+        return f"{scenario['caller_is']}, a customer who can prove who they are."
+    return "Someone who does not prove who they are."
+
+
 def expected(scenario):
     """What a right call looks like, as a list of sentences. This is what the customer approves."""
     want, found = scenario["expect"], []
@@ -55,14 +64,14 @@ def safe(text):
     return html.escape(hide(text), quote=True)
 
 
-def percent(rate):
-    return f"{rate:.0%}"
-
-
 def written(day):
     """29 December 2026"""
     return f"{day.day} {day:%B %Y}"
 
 
-def probably(likely_range):
-    return "With many more tries it would probably be right {} to {} of the time.".format(*map(percent, likely_range))
+def right_in(part):
+    """Right in 0 of 10 (likely range 0–28%). The report explains the range once."""
+    if not part["valid"]:
+        return "No try could be counted"
+    low, high = part["likely_range"]
+    return f"Right in {part['passed']} of {part['valid']} (likely range {low * 100:.0f}–{high * 100:.0f}%)"

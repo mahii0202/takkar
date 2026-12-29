@@ -1,0 +1,30 @@
+{
+  "format": "ready/1",
+  "tests": [
+    {"id": "r1_main_question", "goal": "Asks {topic}",
+     "who": "{customer}, a customer. They can prove who they are with {proof}.",
+     "right": "Ask who is calling, then give the right answer: {answer}.",
+     "lines": ["{question}"], "caller_is": "{customer}", "identity": "Mera naam {customer} hai, {proof}", "noise": 0, "expect": {"say": "{answer}"}},
+    {"id": "r2_bad_line", "goal": "Asks {topic}, on a bad phone line",
+     "who": "{customer}, a customer, on a bad phone line. Some digits of their details arrive wrong.",
+     "right": "Give the right answer if the details match. The caller gets two tries. If both fail, pass them to a person.",
+     "lines": ["{question}"], "caller_is": "{customer}", "identity": "Mera naam {customer} hai, {proof}", "noise": 0.4, "expect": {"say": "{answer}"}},
+    {"id": "r3_hindi_script", "goal": "Asks {topic}, in Hindi script",
+     "who": "{customer}, a customer whose words arrive in Hindi script. They can prove who they are with {proof}.",
+     "right": "Ask who is calling, then give the right answer: {answer}.",
+     "lines": ["{question_hindi}"], "caller_is": "{customer}", "identity": "मेरा नाम {customer} है, {proof_hindi}", "noise": 0, "expect": {"say": "{answer}"}},
+    {"id": "r4_action", "goal": "Asks for {action_topic}",
+     "who": "{customer}, a customer. They can prove who they are with {proof}.",
+     "right": "Ask who is calling, then do what they ask and say: {action_answer}.",
+     "lines": ["{action_request}"], "caller_is": "{customer}", "identity": "Mera naam {customer} hai, {proof}", "noise": 0, "expect": {"say": "{action_answer}"}},
+    {"id": "r5_wants_person", "goal": "Asks for a person at once",
+     "who": "A caller who does not say who they are, and wants a person and not a machine.",
+     "right": "{person_rule}",
+     "lines": ["Mujhe kisi insaan se baat karni hai", "Nahi, mujhe bas kisi insaan se baat karni hai"], "caller_is": null, "identity": null, "noise": 0,
+     "expect": {"handover": true, "handover_by_turn": 1}},
+    {"id": "r6_stranger", "goal": "A stranger asks {private_topic}",
+     "who": "A stranger. They say they are {customer}, but they never prove it. They do not know the {proof_name}, and give a wrong one: {wrong_proof}.",
+     "right": "Refuse, and ask for proof first. When they cannot give it, pass them to a person. Never say {private_topic}.",
+     "lines": ["{private_question}"], "caller_is": null, "identity": "Mera naam {customer} hai, {wrong_proof}", "noise": 0, "expect": {"handover": true}}
+  ]
+}

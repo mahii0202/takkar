@@ -22,13 +22,13 @@ from .stub_caller import StubCaller
 from .speed import Stopwatch, as_table, compare_speed
 
 
-def write_report(folder, scenarios, run, calls):
+def write_report(folder, scenarios, run, calls, contact=""):
     results = with_diagnosis(calls, run["settings"]["replays"], "tools" in run["agent"]["repairs"], scenarios)
     report = build_report(run, results, scenarios)
     write_json(Path(folder) / "report.json", check(report, "report/1", "new report"))
     print("\n" + as_text(report))
     if report["access"] == "outside":
-        (Path(folder) / "report.html").write_text(as_page(report, run, list(calls), scenarios), encoding="utf-8")
+        (Path(folder) / "report.html").write_text(as_page(report, run, list(calls), scenarios, contact), encoding="utf-8")
         print(f"\nPage to send: {Path(folder) / 'report.html'}")
     return report
 
@@ -160,11 +160,21 @@ def trial_command(args):
     if args.step == "new":
         made = trials.new_trial(folder, args.tests, args.tries, args.delete_days, args.sample)
         print(f"Send {folder / 'intake.html'} to the customer. They send back intake.json. Our code for this trial: {made['code']}")
+    elif args.step == "tests":
+        print(f"{trials.write_ready_tests(folder)} tests written in {folder / 'scenarios'}. Read them, change what does not fit, then make the sheet")
     elif args.step == "sheet":
         planned = trials.make_sheet(folder)
         print(f"Send {folder / 'approval.html'} to the customer: {planned['calls']} calls, at most {planned['most_messages']} messages. They send back approval.json")
     elif args.step == "run":
         run_trial(folder, args.key_env)
+    elif args.step == "page":
+        trials.load_trial(folder)
+        write_trial_report(folder, load_scenarios(folder / "scenarios"), *load_run(folder / "run"))
+    elif args.step == "again":
+        if not args.to:
+            raise SystemExit("Name the new folder with --to")
+        trials.again(folder, args.to, args.version)
+        print(f"The same tests are in {args.to}. Send {Path(args.to) / 'approval.html'} to the customer. They send back approval.json")
     elif args.step == "delete":
         if not args.yes:
             raise SystemExit(f"This deletes everything the customer sent and all calls in {folder}. It cannot be undone. Add --yes to do it")
@@ -176,6 +186,13 @@ def trial_command(args):
             print(f"{name:24} " + (f"deleted on {gone}" if gone else f"{'LATE: ' if late else ''}delete by {by}"))
         if any(late for *_, late in found):
             raise SystemExit("Some data should have been deleted already")
+
+
+def write_trial_report(folder, scenarios, run, calls):
+    contact = trials.contact_line(folder)
+    write_report(folder / "run", scenarios, run, calls, contact)
+    if not contact:
+        print(f"The contact line is EMPTY. Write it in {folder.parent / 'contact.txt'}, then run: takkar trial page {folder}")
 
 
 def run_trial(folder, key_env=None):
@@ -191,7 +208,7 @@ def run_trial(folder, key_env=None):
         test_agent(scenarios, agent, trial["tries"], 0, calls, lambda text: print(text, flush=True))
     except trials.TooManyMessages as reason:
         print(f"STOPPED: {reason}")
-    write_report(out, scenarios, run, calls)
+    write_trial_report(folder, scenarios, run, calls)
     print(f"Delete their data by {trials.delete_by(folder)}: takkar trial delete {folder} --yes")
 
 
@@ -241,13 +258,15 @@ def main():
     ai.add_argument("--tries", type=int, default=1)
     ai.add_argument("--out", default="results/ai-calls")
     command("speed", speed_command, "compare the speed of runs made with more calls at once").add_argument("folders", nargs="+")
-    one = command("trial", trial_command, "test a customer's agent: new, sheet, run, delete, or list")
-    one.add_argument("step", choices=("new", "sheet", "run", "delete", "list"))
+    one = command("trial", trial_command, "test a customer's agent: new, tests, sheet, run, page, again, delete, or list")
+    one.add_argument("step", choices=("new", "tests", "sheet", "run", "page", "again", "delete", "list"))
     one.add_argument("folder", nargs="?", default="trials", help="the trial's folder, or for list the folder that holds all trials")
-    one.add_argument("--tests", type=int, default=10, help="new: how many tests we plan")
+    one.add_argument("--tests", type=int, default=6, help="new: how many tests we plan")
     one.add_argument("--tries", type=int, default=10, help="new: tries for each test")
     one.add_argument("--delete-days", type=int, default=30, help="new: days after the first call until we delete their data")
     one.add_argument("--sample", action="store_true", help="new: an invented agent on this computer. The report is marked as a sample")
+    one.add_argument("--to", help="again: the new folder for the same tests")
+    one.add_argument("--version", default="", help="again: the name of the new version")
     one.add_argument("--key-env", help="run: environment variable that holds their key")
     one.add_argument("--yes", action="store_true", help="delete: really delete")
     again = command("rescore", rescore_command, "mark saved calls again with today's checks")

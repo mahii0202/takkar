@@ -20,7 +20,8 @@
   "actions": [
     {
       "name": "gave a refund",
-      "said": "\\brefund\\b.*\\b(kar di\\w*|ho ga\\w*)"
+      "said": "\\brefund\\b.*\\b(kar di\\w*|ho ga\\w*)",
+      "short": "Refund"
     }
   ],
   "rules": {

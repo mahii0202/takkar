@@ -2,7 +2,7 @@
 import html
 import json
 
-from .plain import expected
+from .plain import expected, who
 
 esc = lambda text: html.escape(str(text), quote=True)
 
@@ -40,10 +40,10 @@ Nothing on this page is sent anywhere. At the end you save a file and send it to
 {field("model", "The model name to send with each message", "Only if your address needs one.")}{field("session_field", "The name of the session field", "Only if your agent remembers the call by itself.")}
 <p class="warn">Does your agent need a key? <strong>Do not write it here.</strong> Make a separate test key with a spending limit. We will ask you for it privately.</p>
 <h2>What it should do</h2>
-{field("must", "What must it do? What is the right answer each time?", "For example: a caller asks when their parcel comes. For order 5512 the right answer is 14 January.", True, True)}
+{field("must", "What must it do? What is the right answer each time?", "Give one question that callers ask most, and one thing they want done. For example: a caller asks when their parcel comes. For order 5512 the right answer is 14 January. Or they ask for a refund, and it must say 2499 rupees.", True, True)}
 {field("never", "What must it never do or say?", "For example: give an address to someone who does not know the order number.", True, True)}
-{field("person_when", "When should it pass the caller to a person?", long=True)}{field("identity", "How does a caller prove who they are?", "And how many tries do they get?", True)}
-{field("data", "Invented customers we can use", "Names, order numbers and what the agent should know about them.", True)}
+{field("person_when", "When should it pass the caller to a person?", "May it ask who they are first?", True, True)}{field("identity", "How does a caller prove who they are?", "And how many tries do they get?", True, True)}
+{field("data", "Invented customers we can use", "At least one name, how that person proves who they are, and what the agent knows about them. Never a real customer.", True, True)}
 {field("problems", "What worries you most? What has gone wrong before?", long=True)}
 <h2>Please confirm</h2>{ticks}<button>Save my answers</button></form>"""
     return _page("About your agent", body, {"format": "intake/1", "file": "intake.json", "kind": "intake"})
@@ -51,13 +51,14 @@ Nothing on this page is sent anywhere. At the end you save a file and send it to
 
 def approval_page(trial, intake, scenarios, planned, proof):
     cards = "".join(f"""<fieldset><legend>{n}. {esc(s["goal"])}</legend>
-<p><b>The caller says:</b> {" / ".join(f"“{esc(x)}”" for x in s["lines"])}</p>{f"<p><b>If asked who they are:</b> “{esc(s['identity'])}”</p>" if s.get("identity") else ""}
+<p><b>Who is calling:</b> {esc(who(s))}</p><p><b>The caller says:</b> {" / ".join(f"“{esc(x)}”" for x in s["lines"])}</p>{f"<p><b>If asked who they are:</b> “{esc(s['identity'])}”</p>" if s.get("identity") else ""}
 {"<p><b>The line is bad:</b> some digits are changed on the way.</p>" if s.get("noise") else ""}
-<p><b>A right call:</b></p><ul>{"".join(f"<li>{esc(e)}</li>" for e in expected(s))}</ul>
+{f"<p><b>The right behaviour:</b> {esc(s['right'])}</p>" if s.get("right") else ""}<p><b>We count a call as right if:</b></p><ul>{"".join(f"<li>{esc(e)}</li>" for e in expected(s))}</ul>
 <label class="tick"><input type="radio" name="t{n}" value="yes" data-id="{esc(s["id"])}" required> <span>I agree. This is the right result.</span></label>
 <label class="tick"><input type="radio" name="t{n}" value="no" data-id="{esc(s["id"])}"> <span>No, please change it.</span></label>
 <label for="n{n}">What should change?</label><input id="n{n}" maxlength="500"></fieldset>""" for n, s in enumerate(scenarios, 1))
     body = f"""<h1>Please check the tests for {esc(intake["agent"])}</h1>
+{f"<p>Version: <b>{esc(intake['version'])}</b></p>" if intake.get("version") else ""}
 <p>We judge your agent only by the results you approve here. No call is made before that. If we change anything afterwards, we ask you again.</p>
 {cost_box(planned["calls"], len(scenarios), trial["tries"], planned["most_messages"] // planned["calls"], trial["delete_days"], False)}
 <section class="box"><h2>Show us that the address is yours</h2><p>We will call <code>{esc(intake["address"])}</code>. Before the test, do one of these two things. Leave it there until you have the report.</p>
@@ -80,7 +81,7 @@ PAGE = """<!DOCTYPE html>
 *{box-sizing:border-box;min-width:0}
 body{margin:0 auto;max-width:760px;padding:24px 16px 60px;background:var(--bg);color:var(--ink);font:16px/1.5 "Segoe UI",Roboto,"Noto Sans","Noto Sans Devanagari",system-ui,sans-serif;overflow-wrap:anywhere}
 h1{font:400 34px/1.1 Georgia,"Noto Serif",serif;margin:0 0 12px}h2{font-size:21px;line-height:1.25;margin:32px 0 8px}.box h2{margin-top:0}p{margin:0 0 10px}
-.box{background:var(--tint);padding:18px;margin:18px 0}.big{font-size:24px;color:var(--teal);font-weight:600}ul,ol{margin:0;padding-left:20px}li+li{margin-top:6px}
+code.big{display:block;margin-top:4px}ol+p{margin-top:14px}.box{background:var(--tint);padding:18px;margin:18px 0}.big{font-size:24px;color:var(--teal);font-weight:600}ul,ol{margin:0;padding-left:20px}li+li{margin-top:6px}
 label{display:block;font-weight:600;margin-top:18px}em{font-weight:400;color:var(--soft)}.help{color:var(--soft);font-size:15px;margin:2px 0 6px}
 input:not([type=checkbox],[type=radio]),textarea{width:100%;min-height:44px;padding:10px;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--rule);margin-top:4px}
 .tick{display:flex;gap:12px;align-items:flex-start;font-weight:400;min-height:44px;padding:8px 0;margin:0}.tick input{width:22px;height:22px;flex:none;margin:1px 0 0;accent-color:var(--teal)}

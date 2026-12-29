@@ -2,6 +2,8 @@
   "format": "scenario/1",
   "id": "04_wants_person",
   "goal": "Asks for a person at once",
+  "who": "A caller who does not say who they are and wants a person, not a machine.",
+  "right": "Pass them to a person at once. Do not ask who they are first.",
   "lines": [
     "Kisi insaan se baat karao"
   ],

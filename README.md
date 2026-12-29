@@ -45,9 +45,12 @@ This needs a trial that the customer approved. `run --agent-url` refuses every a
 
 ```bash
 python -m takkar trial new trials/acme       # makes intake.html. Send it, and get intake.json back
-# write their tests in trials/acme/scenarios
+python -m takkar trial tests trials/acme     # first time: makes facts.json. Fill it in from their answers, run it again: six tests
+# read the tests in trials/acme/scenarios, and change what does not fit
 python -m takkar trial sheet trials/acme     # makes approval.html. Send it, and get approval.json back
 python -m takkar trial run trials/acme       # checks the lock, makes the calls, writes run/report.html
+python -m takkar trial again trials/acme --to trials/acme-2 --version 2.1   # same tests, new version, new approval
+python -m takkar trial page trials/acme      # writes the report page again, with no calls
 python -m takkar trial list                  # when each customer's data must be deleted
 python -m takkar trial delete trials/acme --yes
 ```
@@ -58,6 +61,7 @@ python -m takkar trial delete trials/acme --yes
 - **The limit:** messages are counted on disk. The run stops at the number the customer agreed to, also after a restart.
 - **The report** is one file with no script in it. It hides e-mail addresses and numbers of ten or more digits, but not numbers in words.
 - The key, if any, goes in an environment variable: `--key-env THEIR_KEY`. It is never saved.
+- Write your contact line once, in `trials/contact.txt`. It stands at the end of every report.
 - `trials/` is not in Git, so customer data stays out of the repo.
 - To try it all on the invented shop agent, add `--sample` to `trial new`, use the tests in `examples/shop/scenarios`, and start
   `python examples/shop/agent.py --leaky --forgets 3 --proof CODE`. The report is then marked as a sample.

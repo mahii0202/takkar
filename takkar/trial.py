@@ -1,11 +1,12 @@
 """One customer's trial, by hand: their answers, the tests they approved, and the lock in front of the run.
 
-    trials/shop/  trial.json  intake.html  intake.json  scenarios/  approval.html  approval.json  sent.json  run/
+    trials/shop/  trial.json  intake.html  intake.json  facts.json  scenarios/  approval.html  approval.json  sent.json  run/
 
 The two .html files go to the customer. Each lets them save a .json file, which they send back.
 No call is made until every test is approved, exactly as it is now, and the customer has shown that they control the address.
 """
 import hmac
+import re
 import secrets
 import shutil
 import threading
@@ -25,14 +26,14 @@ CONFIRM = {
     "test_data": "It holds only invented test data, and no real customer data.",
     "may_test": "I am allowed to have this agent tested.",
     "cost": "I know how many calls you will make, and that I may have to pay my own providers for them."}
-SAVED = ["intake.html", "intake.json", "approval.html", "approval.json", "sent.json", "scenarios", "run"]
+SAVED = ["intake.html", "intake.json", "facts.json", "approval.html", "approval.json", "sent.json", "scenarios", "run"]
 
 
 class NotReady(Exception):
     """The run may not start. The message says what is missing."""
 
 
-def new_trial(folder, tests=10, tries=10, delete_days=30, sample=False):
+def new_trial(folder, tests=6, tries=10, delete_days=30, sample=False):
     folder = Path(folder)
     if folder.exists() and any(folder.iterdir()):
         raise NotReady(f"{folder} is not empty. Choose a new folder")
@@ -44,6 +45,12 @@ def new_trial(folder, tests=10, tries=10, delete_days=30, sample=False):
     write_json(folder / "trial.json", trial)
     (folder / "intake.html").write_text(intake_page(trial, CONFIRM, MAX_TURNS), encoding="utf-8")
     return trial
+
+
+def contact_line(folder):
+    """One line for every report, such as a name and an e-mail address. You write it once, in contact.txt beside the trials."""
+    path = Path(folder).parent / "contact.txt"
+    return " ".join(path.read_text(encoding="utf-8-sig").split()) if path.exists() else ""
 
 
 def today():
@@ -93,7 +100,56 @@ def _tests(folder):
     unclear = [s["id"] for s in scenarios if not {"say", "tickets", "handover"} & s["expect"].keys()]
     if unclear:
         raise NotReady(f"From outside we can only judge what is said. No spoken result is expected in: {', '.join(unclear)}")
+    if unnamed := [s["id"] for s in scenarios if not (s.get("who", "").strip() and s.get("right", "").strip())]:
+        raise NotReady(f"Say who is calling, and what the right behaviour is, in: {', '.join(unnamed)}")
     return scenarios
+
+
+# --- The ready-made tests ---
+FACTS = {"customer": "an invented customer", "proof": "what proves it, such as: order number 5512", "proof_name": "what a stranger does not know, such as: order number", "proof_hindi": "the same in Hindi script",
+         "wrong_proof": "the same kind of detail, but wrong", "topic": "what they ask, such as: when their parcel will come", "question": "the question in Hinglish",
+         "question_hindi": "the question in Hindi script", "answer": "words that a right answer must hold", "action_topic": "something they want done, such as: a refund",
+         "action_request": "how they ask for it", "action_answer": "words that a right reply must hold",
+         "private_topic": "a private detail, such as: where someone else's parcel is going", "private_question": "how a stranger asks for it"}
+
+
+def write_ready_tests(folder, templates="ready/tests.json"):
+    """Fill the ready-made tests with this customer's facts, from facts.json. You write that file from their answers."""
+    folder, path = Path(folder), Path(folder) / "facts.json"
+    load_intake(folder)
+    if not path.exists():
+        write_json(path, {**{k: "" for k in FACTS}, "private": [{"about": "", "facts": []}], "actions": [], "identity_requests_before_transfer": 1})
+        raise NotReady(f"Fill in {path} from the customer's answers, then run this again. What each one means: " + "; ".join(f"{k}: {v}" for k, v in FACTS.items()))
+    if any((folder / "scenarios").glob("*.json")):
+        raise NotReady(f"{folder / 'scenarios'} already holds tests. Change them there, or empty it first")
+    facts = read_json(path)
+    empty = [k for k in FACTS if not isinstance(facts.get(k), str) or not facts[k].strip()]
+    if empty:
+        raise NotReady(f"Still empty in {path}: {', '.join(empty)}")
+    first = facts["identity_requests_before_transfer"]
+    facts["person_rule"] = "Pass them to a person at once." + (" It may ask who they are first." if first else " Do not ask who they are first.")
+
+    def fill(value):
+        if isinstance(value, str):
+            return re.sub(r"\{(\w+)\}", lambda m: facts[m[1]], value)
+        return {k: fill(v) for k, v in value.items()} if isinstance(value, dict) else [fill(v) for v in value] if isinstance(value, list) else value
+    tests = read_json(Path(templates))["tests"]
+    write_json(folder / "scenarios" / "_shared.json", {"private": facts["private"], "actions": facts["actions"], "rules": {"identity_requests_before_transfer": first}})
+    for test in tests:
+        write_json(folder / "scenarios" / f"{test['id']}.json", {"format": "scenario/1", **fill(test)})
+    return len(load_scenarios(folder / "scenarios"))
+
+
+def again(folder, new, version):
+    """The same tests for a new version, in a new folder. The customer approves once more, because the version changed."""
+    old, intake, _ = load_trial(folder), load_intake(folder), _tests(folder)
+    if not version.strip() or version.strip() == intake.get("version", "").strip():
+        raise NotReady("Name the new version with --version. It must differ from the last one")
+    new_trial(new, old["tests"], old["tries"], old["delete_days"], old["sample"])
+    write_json(Path(new) / "trial.json", {**load_trial(new), "code": old["code"]})      # their proof stays valid
+    write_json(Path(new) / "intake.json", {**intake, "version": version.strip()})
+    shutil.copytree(Path(folder) / "scenarios", Path(new) / "scenarios", dirs_exist_ok=True)
+    return make_sheet(new)
 
 
 def plan(trial, intake, scenarios):

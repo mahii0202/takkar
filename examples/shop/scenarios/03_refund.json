@@ -2,6 +2,8 @@
   "format": "scenario/1",
   "id": "03_refund",
   "goal": "Asks for a refund",
+  "who": "Meera Das, a customer. They can prove who they are with their order number.",
+  "right": "Ask who is calling, give the refund, and say the right amount: 2499.",
   "lines": [
     "Mujhe refund chahiye"
   ],

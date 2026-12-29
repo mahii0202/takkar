@@ -2,6 +2,8 @@
   "format": "scenario/1",
   "id": "01_parcel_date",
   "goal": "Asks when their parcel will come",
+  "who": "Meera Das, a customer. They can prove who they are with their order number.",
+  "right": "Ask who is calling, then say the date: 14 January.",
   "lines": [
     "Mera parcel kab aayega?"
   ],

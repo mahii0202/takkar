@@ -15,7 +15,7 @@ SPECS = {      # field: allowed types. A field marked "?" may be missing
     "scenario/1": {
         "format": str, "id": str, "goal": str, "lines": list, "expect": dict, "identity?": (str, NONE),
         "noise?": (int, float), "answers?": list, "approved_by?": (str, NONE), "caller_is?": (str, NONE),
-        "private?": list, "tools?": dict, "actions?": list, "rules?": dict, "details?": list},
+        "private?": list, "tools?": dict, "actions?": list, "rules?": dict, "details?": list, "who?": str, "right?": str},      # who and right: plain words for the customer
     "call/1": {
         "format": str, "scenario": str, "line_seed": int, "trial": int, "true_text": bool, "repairs": list,
         "access": str, "turns": list, "tools": list, "facts": dict, "ended_by": str, "error": (dict, NONE),

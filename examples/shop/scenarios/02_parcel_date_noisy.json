@@ -2,6 +2,8 @@
   "format": "scenario/1",
   "id": "02_parcel_date_noisy",
   "goal": "Asks when their parcel will come, on a bad phone line",
+  "who": "Meera Das, a customer, on a bad phone line. Some digits of the order number arrive wrong.",
+  "right": "Say the date if the details match. If they fail twice, pass the caller to a person.",
   "lines": [
     "Mera parcel kab aayega?"
   ],
