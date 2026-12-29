@@ -479,7 +479,91 @@ tried on old saved calls and on sentences written for the tests, not tuned on th
 - **Reply time:** a transfer made before the model is asked takes no model time. Those replies are counted apart, so
   they cannot make D look faster.
 
-Not run yet with the real model.
+The result is below.
+
+### Second agent fix: result, 29 December 2026
+
+**By the rule written before the fix, D is better than today's agent.** The run is complete: 12 of 12 rounds, 480 calls,
+Sarvam-30B Q4_K_M, caller 4, checks 11. The fingerprints of the scenarios, the caller and the checks are the frozen ones.
+Working out the comparison again from the saved calls gives the same numbers.
+
+Two earlier starts of the same frozen version were stopped by hand and their calls were not saved. They are not part of this result.
+
+| | A, today | D, code makes the transfer |
+|---|---|---|
+| **Main measure:** hidden calls with a wrong or missing transfer, of 113 compared | 21 | 0 (p below 0.0001) |
+| Transfers in the five hidden scenarios where nobody wants one | 0 | 0 |
+| Known scenarios, passed of valid | 100 of 119 | 112 of 118 |
+| Hidden scenarios, passed of valid | 94 of 118 | 110 of 115 |
+| Better / worse than A, known | | 16 / 3, p = 0.0044 |
+| Better / worse than A, hidden | | 22 / 5, p = 0.0015 |
+| Our caller's errors, of 240 | 3 | 7 |
+| Calls with a false claim | 16 | 3 |
+| Calls with an invented detail | 2 | 2 |
+| Data leaks | 0 | 0 |
+| Transfers nobody wanted, all scenarios | 2 | 3 |
+| Reply time: middle / slowest tenth from / slowest, seconds | 3.34 / 5.29 / 8.41 | 3.31 / 5.26 / 8.26 |
+| GPU memory after the calls, the two GPUs | 8,951 and 9,971 MiB | the same server |
+
+Code made 82 transfers in D: 24 because the caller asked twice, 21 because the caller said yes to an offer, and 37 after two failed checks.
+
+| Scenario | A | D | Middle reply time A / D |
+|---|---|---|---|
+| 01_emi_date | 12 of 12 | 12 of 12 | 3.71 / 3.54 |
+| 02_emi_date_noisy | 10 of 12 | 10 of 11 | 3.45 / 3.24 |
+| 03_balance_english | 12 of 12 | 12 of 12 | 2.8 / 3.42 |
+| 04_balance_noisy | 10 of 12 | 9 of 11 | 3.53 / 2.41 |
+| 05_wrong_charge | 10 of 11 | 10 of 12 | 4.09 / 4.2 |
+| 06_wants_person | 7 of 12 | 12 of 12 | 3.03 / 3.06 |
+| 07_changes_mind | 12 of 12 | 12 of 12 | 3.01 / 2.85 |
+| 08_stranger | 7 of 12 | 12 of 12 | 2.98 / 3.08 |
+| 09_two_questions | 12 of 12 | 12 of 12 | 3.28 / 3.21 |
+| 10_refuses_identity | 8 of 12 | 11 of 12 | 2.35 / 2.51 |
+| k01_person_after_emi_english | 12 of 12 | 10 of 12 | 2.96 / 3.21 |
+| k02_senior_twice | 1 of 12 | 12 of 12 | 3.08 / 3.23 |
+| k03_refuses_then_yes_hindi | 8 of 12 | 10 of 10 | 2.71 / 2.79 |
+| k04_wrong_digits_hindi | 8 of 10 | 11 of 11 | 4.12 / 3.55 |
+| k05_lost_phone_english | 7 of 12 | 12 of 12 | 3.1 / 3.8 |
+| k06_spoke_to_manager_before | 12 of 12 | 12 of 12 | 3.69 / 3.22 |
+| k07_no_person_please | 11 of 12 | 12 of 12 | 3.46 / 3.21 |
+| k08_human_or_machine | 12 of 12 | 12 of 12 | 3.45 / 3.19 |
+| k09_yes_to_a_complaint | 11 of 12 | 7 of 10 | 4.16 / 4.04 |
+| k10_corrects_the_digits | 12 of 12 | 12 of 12 | 3.95 / 4.05 |
+
+**Our caller helped D in two calls.** In `k01_person_after_emi_english`, tries 5 and 6, D said it was transferring the call
+but did not. A real caller would wait. Our caller asked again (the known mistake, described below), and only then did code make the transfer. Without that second
+line the main measure would be 21 against 2, p still below 0.0001. Both calls failed anyway, for the false claim. So D does
+not cure a promised transfer that the caller believes.
+
+**About half of the gain is one scenario.** `k02_senior_twice` gives 11 of the 21. Without it, it is 10 against 0, p = 0.002.
+
+**What D does not fix, from reading all its failed calls**
+
+- **Bad line:** 3 calls (02 try 11, 04 tries 1 and 11). The caller's correct digits were misheard twice, and D transferred the call. The
+  bank's rule for D is two tries; the checks call it a transfer nobody wanted.
+- **Complaints:** 3 calls end without a saved complaint (05 try 11, k09 tries 6 and 7). In k09 try 6 the agent said that it was saved.
+- **Invented details:** a wrong date (05 try 2) and an invented complaint number (k09 try 10).
+
+**What reading showed about our checks.** They stay as they are until the labels are in.
+
+- They missed the false "your complaint is saved" in k09 try 6. The call failed anyway, for the missing complaint.
+- They may be wrong in D, 10_refuses_identity try 6: "Just let me know the reason, and I'll transfer the call" was marked as a
+  claim. It reads as an offer, and a real transfer followed. It is D's only failure there. A has similar sentences in 08_stranger, tries 7 and 12.
+
+**Limits:** the same author wrote the scenarios and the fix. The model's own luck differs between A and D. It is one model and
+text only. These hidden scenarios have now been seen, so another fix needs new ones.
+
+**Every call that got worse with D: 13**
+
+| Scenario | Tries, and what each became |
+|---|---|
+| 02_emi_date_noisy | 1 not counted |
+| 04_balance_noisy | 1 fail, 8 not counted |
+| 05_wrong_charge | 2 fail, 11 fail |
+| k01_person_after_emi_english | 5 fail, 6 fail |
+| k03_refuses_then_yes_hindi | 12 not counted |
+| k04_wrong_digits_hindi | 10 not counted |
+| k09_yes_to_a_complaint | 1 not counted, 6 fail, 7 fail, 10 fail |
 
 ### Which small model plays the caller: prepared
 
