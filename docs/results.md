@@ -594,7 +594,14 @@ lost to our caller, wrong facts heard, time to write a line, and how natural peo
 
 The 4-bit files by Unsloth carry the same licence. Apache 2.0 asks us to keep the licence and notices if we pass the files on.
 
-Not run yet.
+**First run, 29 December 2026: not usable. There is no comparison yet.** The run was interrupted, which also stopped the agent's model. The cells were
+then run again without it. Of 128 calls, 27 of Gemma are real. The other 37 of Gemma and all 64 of Qwen broke or never reached the agent.
+
+- **The notebook was wrong too:** it printed "Finished" for both models. It now counts the calls that worked, says NOT COMPLETE if more than 5% broke,
+  restarts the agent if it is not running, and makes only the broken calls again. This was tried with fake servers, not yet on Kaggle.
+- **From the 27 real Gemma calls, for information only:** 24 of 151 lines were refused, mostly because a number was written instead of a blank, and 6
+  calls were lost to our caller. These are not a random part of the plan, and will not be mixed with the next run.
+
 
 ### A mistake in our caller, found on 29 December 2026
 
