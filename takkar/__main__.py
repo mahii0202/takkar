@@ -176,14 +176,18 @@ def trial_command(args):
         trials.again(folder, args.to, args.version)
         print(f"The same tests are in {args.to}. Send {Path(args.to) / 'approval.html'} to the customer. They send back approval.json")
     elif args.step == "delete":
+        folders = trials.same_customer(folder) if args.everything else [folder]
         if not args.yes:
-            raise SystemExit(f"This deletes everything the customer sent and all calls in {folder}. It cannot be undone. Add --yes to do it")
-        left = trials.delete_data(folder)
-        print("Deleted. Also delete their e-mails and attachments, and any key they gave us" + (f". Not ours, so still there: {', '.join(left)}" if left else ""))
+            what = "everything, the scores too," if args.everything else "everything except the scores that the customer let us keep,"
+            raise SystemExit(f"This deletes {what} in {', '.join(map(str, folders))}. It cannot be undone. Add --yes to do it")
+        for one in folders:
+            left = trials.delete_data(one, args.everything)
+            print(f"Deleted: {one}" + (". The scores stay, because the customer agreed" if (one / "scores.json").exists() else "") + (f". Not ours, so still there: {', '.join(left)}" if left else ""))
+        print("Also delete their e-mails and attachments, and any key they gave us")
     else:
         found = trials.overdue(folder)
-        for name, by, gone, late in found:
-            print(f"{name:24} " + (f"deleted on {gone}" if gone else f"{'LATE: ' if late else ''}delete by {by}"))
+        for name, what, by, late in found:
+            print(f"{name:24} we hold {what}" + (f", {'LATE: ' if late else ''}delete by {by}" if by else ""))
         if any(late for *_, late in found):
             raise SystemExit("Some data should have been deleted already")
 
@@ -268,6 +272,7 @@ def main():
     one.add_argument("--to", help="again: the new folder for the same tests")
     one.add_argument("--version", default="", help="again: the name of the new version")
     one.add_argument("--key-env", help="run: environment variable that holds their key")
+    one.add_argument("--everything", action="store_true", help="delete: the scores too, and every version we tested for this customer")
     one.add_argument("--yes", action="store_true", help="delete: really delete")
     again = command("rescore", rescore_command, "mark saved calls again with today's checks")
     again.add_argument("source")

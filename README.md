@@ -52,7 +52,8 @@ python -m takkar trial run trials/acme       # checks the lock, makes the calls,
 python -m takkar trial again trials/acme --to trials/acme-2 --version 2.1   # same tests, new version, new approval
 python -m takkar trial page trials/acme      # writes the report page again, with no calls
 python -m takkar trial list                  # when each customer's data must be deleted
-python -m takkar trial delete trials/acme --yes
+python -m takkar trial delete trials/acme --yes                # after 30 days
+python -m takkar trial delete trials/acme --everything --yes   # when they ask us to delete everything
 ```
 
 - **The lock:** no message is sent until the customer has confirmed that it is a test version with test data only, has agreed to
@@ -61,6 +62,9 @@ python -m takkar trial delete trials/acme --yes
 - **The limit:** messages are counted on disk. The run stops at the number the customer agreed to, also after a restart.
 - **The report** is one file with no script in it. It hides e-mail addresses and numbers of ten or more digits, but not numbers in words.
 - The key, if any, goes in an environment variable: `--key-env THEIR_KEY`. It is never saved.
+- **Deleting:** 30 days after the first call, delete the answers, tests, conversations and report. If the customer ticked the box
+  in the intake form, `scores.json` stays until 12 months after the first call. It holds only test names, scores and versions.
+  `--everything` deletes the scores too, for every version we tested for them. Nothing is deleted by itself: `trial list` names what is late.
 - Write your contact line once, in `trials/contact.txt`. It stands at the end of every report.
 - `trials/` is not in Git, so customer data stays out of the repo.
 - To try it all on the invented shop agent, add `--sample` to `trial new`, use the tests in `examples/shop/scenarios`, and start

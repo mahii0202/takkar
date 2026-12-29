@@ -80,6 +80,7 @@ BREAK = {
     "caller's words changed": (lambda f: edit(scenario_file(f), lambda s: s.update(lines=["Hello"])), "changed after the approval"),
     "test added": (lambda f: (f / "scenarios/09.json").write_text(scenario_file(f).read_text(encoding="utf-8").replace("01_parcel_date", "09"), encoding="utf-8"), "changed after the approval"),
     "more tries": (lambda f: edit(f / "trial.json", lambda t: t.update(tries=3)), "changed after the approval"),
+    "scores kept without asking": (lambda f: edit(f / "intake.json", lambda i: i["confirmed"].update(keep_scores=True)), "changed after the approval"),
     "kept for longer": (lambda f: edit(f / "trial.json", lambda t: t.update(delete_days=90)), "changed after the approval"),
     "other address": (lambda f: edit(f / "intake.json", lambda i: i.update(address=i["address"] + "/other")), "changed after the approval"),
     "wrong proof": (lambda f: edit(f / "trial.json", lambda t: t.update(code="another-code")), "control this address"),
@@ -289,6 +290,93 @@ def test_everything_is_deleted_and_late_trials_are_named(ready, monkeypatch, cap
     takkar(monkeypatch, "trial", "list", folder.parent)
     with pytest.raises(NotReady, match="not a trial folder"):
         trials.delete_data(folder.parent)
+
+
+def agree(folder, answer=True):
+    edit(folder / "intake.json", lambda i: i["confirmed"].update(keep_scores=answer))
+    approve(folder)
+
+
+def test_only_names_scores_and_versions_stay_if_the_customer_agreed(ready, monkeypatch, capsys):
+    folder, _ = ready
+    agree(folder)
+    takkar(monkeypatch, "trial", "run", folder)
+    assert "You allowed us to keep the test names" in (folder / "run/report.html").read_text(encoding="utf-8")
+    takkar(monkeypatch, "trial", "delete", folder, "--yes")
+    assert sorted(p.name for p in folder.iterdir()) == ["scores.json", "trial.json"]
+    kept = json.loads((folder / "scores.json").read_text(encoding="utf-8"))
+    assert set(kept) == {"format", "delete_by", "versions", "tests"} and set(kept["versions"]) == {"agent", "tests", "caller", "checks"}
+    assert len(kept["tests"]) == 5 and all(set(t) == {"name", "right", "counted", "verdict"} for t in kept["tests"])
+    left = "".join(p.read_text(encoding="utf-8") for p in folder.iterdir())
+    assert not re.search("Shop bot|Owner|127.0.0.1|Lajpat|Meera|5512", left), "no address, person or words from a call"
+    with pytest.raises(SystemExit, match="Only the scores are left"):
+        takkar(monkeypatch, "trial", "delete", folder, "--yes")
+    capsys.readouterr()
+    takkar(monkeypatch, "trial", "list", folder.parent)
+    assert "we hold only scores, delete by " + kept["delete_by"] in capsys.readouterr().out
+    monkeypatch.setattr(trials, "today", lambda: trials.date.fromisoformat(kept["delete_by"]) + trials.timedelta(days=1))
+    with pytest.raises(SystemExit, match="should have been deleted"):
+        takkar(monkeypatch, "trial", "list", folder.parent)
+    takkar(monkeypatch, "trial", "delete", folder, "--yes")
+    assert [p.name for p in folder.iterdir()] == ["trial.json"]
+
+
+@pytest.mark.parametrize("answer", [False, None, "yes", 1])
+def test_without_a_clear_yes_no_score_stays(ready, monkeypatch, answer):
+    folder, _ = ready
+    agree(folder, answer)
+    takkar(monkeypatch, "trial", "run", folder)
+    assert "we keep nothing, not even the scores" in (folder / "run/report.html").read_text(encoding="utf-8")
+    takkar(monkeypatch, "trial", "delete", folder, "--yes")
+    assert [p.name for p in folder.iterdir()] == ["trial.json"]
+
+
+def test_scores_are_not_kept_when_their_own_time_is_over(ready, monkeypatch):
+    folder, _ = ready
+    agree(folder)
+    takkar(monkeypatch, "trial", "run", folder)
+    monkeypatch.setattr(trials, "today", lambda: trials.date(2099, 1, 1))
+    takkar(monkeypatch, "trial", "delete", folder, "--yes")
+    assert not (folder / "scores.json").exists()
+
+
+@pytest.mark.parametrize("asked_for", ["shop", "second", "third"])
+def test_everything_means_the_scores_and_every_version(ready, monkeypatch, asked_for):
+    folder, _ = ready
+    root, second, third, other = folder.parent, folder.parent / "second", folder.parent / "third", folder.parent / "other"
+    agree(folder)
+    takkar(monkeypatch, "trial", "again", folder, "--to", second, "--version", "2")
+    takkar(monkeypatch, "trial", "again", second, "--to", third, "--version", "3")
+    trials.new_trial(other)
+    takkar(monkeypatch, "trial", "run", folder)
+    takkar(monkeypatch, "trial", "delete", folder, "--yes")
+    assert (folder / "scores.json").exists()
+    with pytest.raises(SystemExit, match="scores too.*second.*shop.*third.*Add --yes"):
+        takkar(monkeypatch, "trial", "delete", root / asked_for, "--everything")
+    assert (folder / "scores.json").exists() and (second / "intake.json").exists()
+    takkar(monkeypatch, "trial", "delete", root / asked_for, "--everything", "--yes")
+    assert all([p.name for p in f.iterdir()] == ["trial.json"] for f in (folder, second, third))
+    assert (other / "intake.html").exists(), "another customer's trial is not touched"
+    with pytest.raises(SystemExit, match="beside the old one"):
+        trials.new_trial(root / "x"), (root / "x/intake.json").write_text("{}")
+        monkeypatch.setattr(trials, "load_intake", lambda f: {"version": "1"})
+        monkeypatch.setattr(trials, "_tests", lambda f: [])
+        takkar(monkeypatch, "trial", "again", root / "x", "--to", root.parent / "y", "--version", "2")
+
+
+def test_the_choice_is_optional_and_starts_empty(ready):
+    folder, _ = ready
+    box = re.search(r'<input type="checkbox" id="c_keep_scores"[^>]*>', (folder / "intake.html").read_text(encoding="utf-8"))[0]
+    assert "required" not in box and "checked" not in box
+    sheet = lambda: (folder / "approval.html").read_text(encoding="utf-8")
+    assert "You did not allow us to keep the scores" in sheet()
+    agree(folder)
+    assert "You allowed us to keep the test names" in sheet()
+
+
+def test_twelve_months():
+    day = trials.date
+    assert trials.year_after(day(2026, 12, 29)) == day(2027, 12, 29) and trials.year_after(day(2028, 2, 29)) == day(2029, 2, 28)
 
 
 def test_a_folder_with_something_in_it_is_not_used(tmp_path):

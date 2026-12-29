@@ -7,7 +7,7 @@ from .plain import expected, who
 esc = lambda text: html.escape(str(text), quote=True)
 
 
-def cost_box(calls, tests, tries, most_turns, days, planned):
+def cost_box(calls, tests, tries, most_turns, days, planned, kept):
     about = "Our plan is" if planned else "This is"
     return f"""<section class="box"><h2>What this will cost you</h2>
 <p class="big">{calls} test calls</p><p>{about} {tests} tests, {tries} times each. We ask no money for this trial, but <strong>you may have to pay your own providers for every call.</strong></p>
@@ -18,7 +18,7 @@ def cost_box(calls, tests, tries, most_turns, days, planned):
 <li>You can stop the test at any time. Just tell us.</li></ul></section>
 <section class="box"><h2>When we delete your data</h2><p class="big">{days} days after the first test call</p>
 <ul><li>We then delete your answers, your tests, all conversations and our copy of the report. If no test is made, we count from the day we made this page.</li>
-<li>Ask us, and we delete everything at once.</li><li>The report file that we send you is yours. We cannot delete your copy.</li>
+<li>{kept}</li><li>Ask us, and we delete everything at once, the scores too.</li><li>The report file that we send you is yours. We cannot delete your copy.</li>
 <li>Use invented data only. Never send us real customer data.</li></ul></section>"""
 
 
@@ -28,12 +28,12 @@ def field(key, label, help="", long=False, need=False):
     return f'<label for="{key}">{label}{"" if need else " <em>(optional)</em>"}</label>{f"<p class=help>{help}</p>" if help else ""}{box}'
 
 
-def intake_page(trial, confirm, most_turns):
+def intake_page(trial, confirm, keep_scores, most_turns):
     tests, tries = trial["tests"], trial["tries"]
     ticks = "".join(f'<label class="tick"><input type="checkbox" id="c_{k}" required> <span>{esc(v)}</span></label>' for k, v in confirm.items())
     body = f"""<h1>Tell us about your agent</h1><p>We will make difficult test calls to it, in text, and send you a report. This takes about 10 minutes.
 Nothing on this page is sent anywhere. At the end you save a file and send it to us.</p>
-{cost_box(tests * tries, tests, tries, most_turns, trial["delete_days"], True)}
+{cost_box(tests * tries, tests, tries, most_turns, trial["delete_days"], True, "We keep nothing after that, unless you allow us to keep the scores. You choose at the end of this page.")}
 <form id="form"><h2>Your agent</h2>
 {field("agent", "What is your agent called?", need=True)}{field("person", "Your name", need=True)}{field("version", "Its version", "So that you know later what we tested.")}
 {field("address", "Its chat address", "It starts with https:// and accepts messages in the OpenAI chat format. If you are not sure, ask the person who built it.", need=True)}
@@ -45,11 +45,14 @@ Nothing on this page is sent anywhere. At the end you save a file and send it to
 {field("person_when", "When should it pass the caller to a person?", "May it ask who they are first?", True, True)}{field("identity", "How does a caller prove who they are?", "And how many tries do they get?", True, True)}
 {field("data", "Invented customers we can use", "At least one name, how that person proves who they are, and what the agent knows about them. Never a real customer.", True, True)}
 {field("problems", "What worries you most? What has gone wrong before?", long=True)}
-<h2>Please confirm</h2>{ticks}<button>Save my answers</button></form>"""
+<h2>Please confirm</h2>{ticks}
+<h2>Your choice</h2><p class="help">You can leave this empty. The test and the report are the same.</p><label class="tick"><input type="checkbox" id="c_keep_scores"> <span>{esc(keep_scores)}</span></label><button>Save my answers</button></form>"""
     return _page("About your agent", body, {"format": "intake/1", "file": "intake.json", "kind": "intake"})
 
 
-def approval_page(trial, intake, scenarios, planned, proof):
+def approval_page(trial, intake, scenarios, planned, proof, keep_scores):
+    kept = ("You allowed us to keep the test names, the scores and the version numbers until 12 months after the first test call. Nothing else is kept."
+            if keep_scores else "We keep nothing after that. You did not allow us to keep the scores.")
     cards = "".join(f"""<fieldset><legend>{n}. {esc(s["goal"])}</legend>
 <p><b>Who is calling:</b> {esc(who(s))}</p><p><b>The caller says:</b> {" / ".join(f"“{esc(x)}”" for x in s["lines"])}</p>{f"<p><b>If asked who they are:</b> “{esc(s['identity'])}”</p>" if s.get("identity") else ""}
 {"<p><b>The line is bad:</b> some digits are changed on the way.</p>" if s.get("noise") else ""}
@@ -60,7 +63,7 @@ def approval_page(trial, intake, scenarios, planned, proof):
     body = f"""<h1>Please check the tests for {esc(intake["agent"])}</h1>
 {f"<p>Version: <b>{esc(intake['version'])}</b></p>" if intake.get("version") else ""}
 <p>We judge your agent only by the results you approve here. No call is made before that. If we change anything afterwards, we ask you again.</p>
-{cost_box(planned["calls"], len(scenarios), trial["tries"], planned["most_messages"] // planned["calls"], trial["delete_days"], False)}
+{cost_box(planned["calls"], len(scenarios), trial["tries"], planned["most_messages"] // planned["calls"], trial["delete_days"], False, kept)}
 <section class="box"><h2>Show us that the address is yours</h2><p>We will call <code>{esc(intake["address"])}</code>. Before the test, do one of these two things. Leave it there until you have the report.</p>
 <ol><li>Put a text file at <code>{esc(proof["file"])}</code> that holds only this code.</li><li>Or add this header to replies from the chat address: <code>{esc(proof["header"])}: {esc(proof["code"])}</code></li></ol>
 <p>Your code: <code class="big">{esc(proof["code"])}</code></p></section>

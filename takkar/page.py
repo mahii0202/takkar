@@ -7,7 +7,7 @@ from datetime import date, timedelta
 from urllib.parse import urlsplit
 
 from .checks import leaks
-from .plain import CHECKS, VERDICTS, expected, right_in, safe, who, written
+from .plain import CHECKS, VERDICTS, expected, right_in, safe, who, written, year_after
 from .report import FIXES
 
 SERVER_LIMIT = 0.05      # their server may fail in fewer than this share of the calls
@@ -172,7 +172,9 @@ def as_page(report, run, calls, scenarios, contact=""):
              f"Language: {talked['right']} of {talked['replies']} replies were in the caller's language. This does not change a verdict." if talked.get("replies") else "",
              f"Version tested: {safe(run['agent']['version'])}." if run["agent"].get("version") else "No version was named, so a later change would not show here.",
              f"{safe(info['approved_by'])} approved the expected results before the test." if info.get("approved_by") else "Nobody has approved the expected results.",
-             f"Our copy of these calls is deleted by {ends}, or sooner if you ask." if ends else ""]
+             f"Our copy of these calls is deleted by {ends}, or sooner if you ask." if ends else "",
+             "" if not ends else f"You allowed us to keep the test names, scores and version numbers until {written(year_after(start))}. We delete those too if you ask." if info.get("keep_scores")
+             else "After that we keep nothing, not even the scores."]
     note = ('<aside><strong>Sample report.</strong> The shop, its agent, its customers and its orders are invented. Any mistakes were planted, to show what a report looks like.</aside>'
             if sample else "")
     later = "".join(f"<li>{safe(text)} <small>{words}.</small></li>" for text, words in fixes[:3])

@@ -69,6 +69,11 @@ def written(day):
     return f"{day.day} {day:%B %Y}"
 
 
+def year_after(day):
+    """The same day 12 months later. 29 February becomes 28 February."""
+    return day.replace(year=day.year + 1, day=28) if (day.month, day.day) == (2, 29) else day.replace(year=day.year + 1)
+
+
 def right_in(part):
     """Right in 0 of 10 (likely range 0–28%). The report explains the range once."""
     if not part["valid"]:

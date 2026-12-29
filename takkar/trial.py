@@ -18,6 +18,7 @@ from .call import MAX_TURNS
 from .connectors import ChatAddress
 from .formats import FormatError, fingerprint, load_scenarios, read_json, write_json
 from .forms import approval_page, intake_page
+from .plain import year_after
 from .safe_web import BlockedAddress, WebError, check_address, get, get_header
 
 PROOF_PATH, PROOF_HEADER = "/.well-known/takkar-proof.txt", "Takkar-Proof"
@@ -26,6 +27,8 @@ CONFIRM = {
     "test_data": "It holds only invented test data, and no real customer data.",
     "may_test": "I am allowed to have this agent tested.",
     "cost": "I know how many calls you will make, and that I may have to pay my own providers for them."}
+KEEP_SCORES = ("When you delete my data, you may keep the test names, the scores and the version numbers until 12 months after the first test call, "
+               "so that we can compare a later version. Nothing else is kept. I can change my mind at any time.")
 SAVED = ["intake.html", "intake.json", "facts.json", "approval.html", "approval.json", "sent.json", "scenarios", "run"]
 
 
@@ -43,7 +46,7 @@ def new_trial(folder, tests=6, tries=10, delete_days=30, sample=False):
     trial = {"format": "trial/1", "created": today().isoformat(), "code": secrets.token_urlsafe(18), "tests": tests, "tries": tries,
              "delete_days": delete_days, "sample": sample}
     write_json(folder / "trial.json", trial)
-    (folder / "intake.html").write_text(intake_page(trial, CONFIRM, MAX_TURNS), encoding="utf-8")
+    (folder / "intake.html").write_text(intake_page(trial, CONFIRM, KEEP_SCORES, MAX_TURNS), encoding="utf-8")
     return trial
 
 
@@ -145,8 +148,10 @@ def again(folder, new, version):
     old, intake, _ = load_trial(folder), load_intake(folder), _tests(folder)
     if not version.strip() or version.strip() == intake.get("version", "").strip():
         raise NotReady("Name the new version with --version. It must differ from the last one")
+    if Path(new).resolve().parent != Path(folder).resolve().parent:
+        raise NotReady("Put the new folder beside the old one, so that we can always find and delete both")
     new_trial(new, old["tests"], old["tries"], old["delete_days"], old["sample"])
-    write_json(Path(new) / "trial.json", {**load_trial(new), "code": old["code"]})      # their proof stays valid
+    write_json(Path(new) / "trial.json", {**load_trial(new), "code": old["code"], "first": old.get("first") or Path(folder).name})      # their proof stays valid
     write_json(Path(new) / "intake.json", {**intake, "version": version.strip()})
     shutil.copytree(Path(folder) / "scenarios", Path(new) / "scenarios", dirs_exist_ok=True)
     return make_sheet(new)
@@ -156,7 +161,7 @@ def plan(trial, intake, scenarios):
     """What the customer approves. If anything in it changes, the code changes, and they must approve again."""
     calls = len(scenarios) * trial["tries"]
     fixed = {"address": intake["address"].strip(), "model": intake.get("model", ""), "session_field": intake.get("session_field", ""),
-             "version": intake.get("version", ""), "tries": trial["tries"], "delete_days": trial["delete_days"], "scenarios": scenarios}
+             "version": intake.get("version", ""), "tries": trial["tries"], "delete_days": trial["delete_days"], "keep_scores": keeps_scores(intake), "scenarios": scenarios}
     return {"code": fingerprint(fixed), "calls": calls, "most_messages": calls * MAX_TURNS}
 
 
@@ -167,7 +172,7 @@ def make_sheet(folder):
     planned = plan(trial, intake, scenarios)
     parts = urlsplit(intake["address"].strip())
     proof = {"file": f"{parts.scheme}://{parts.netloc}{PROOF_PATH}", "header": PROOF_HEADER, "code": trial["code"]}
-    (Path(folder) / "approval.html").write_text(approval_page(trial, intake, scenarios, planned, proof), encoding="utf-8")
+    (Path(folder) / "approval.html").write_text(approval_page(trial, intake, scenarios, planned, proof, keeps_scores(intake)), encoding="utf-8")
     return planned
 
 
@@ -212,7 +217,7 @@ def unlock(folder):
         raise NotReady(f"We do not call this address: {error}") from error
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     confirmed = {"by": intake["person"].strip(), "at": now, "statement": CONFIRM["test_version"], "approved_by": by, "plan": planned["code"],
-                 "proof": way, "delete_days": trial["delete_days"], "sample": trial["sample"]}
+                 "proof": way, "delete_days": trial["delete_days"], "keep_scores": keeps_scores(intake), "sample": trial["sample"]}
     return trial, intake, [{**s, "approved_by": by} for s in scenarios], planned, confirmed
 
 
@@ -273,23 +278,62 @@ def delete_by(folder):
     return start + timedelta(days=trial["delete_days"])
 
 
-def delete_data(folder):
-    """Delete what the customer sent and everything we recorded. Only the day and the number of files stay. Returns files we do not know."""
+def keeps_scores(intake):
+    """The customer's own choice in the intake form. Anything but a clear yes is a no."""
+    confirmed = intake.get("confirmed") if isinstance(intake, dict) else None
+    return isinstance(confirmed, dict) and confirmed.get("keep_scores") is True
+
+
+def scores_of(folder):
+    """All that may stay for 12 months: test names, scores and versions. No address, no names of people, no words from a call."""
+    folder = Path(folder)
+    files = [folder / "intake.json", folder / "run" / "run.json", folder / "run" / "report.json"]
+    if not all(f.exists() for f in files):
+        return None
+    intake, run, report = map(read_json, files)
+    until = year_after(date.fromisoformat(run["started"][:10]))
+    if not keeps_scores(intake) or today() > until:
+        return None
+    return {"format": "scores/1", "delete_by": until.isoformat(),
+            "versions": {"agent": run["agent"].get("version", ""), "tests": run["fingerprints"]["scenarios"], **run["versions"]},
+            "tests": [{"name": p["goal"], "right": p["passed"], "counted": p["valid"], "verdict": p["verdict"]} for p in report["scenarios"]]}
+
+
+def delete_data(folder, everything=False):
+    """Delete what the customer sent and everything we recorded. Returns files we do not know.
+
+    The scores stay only if the customer agreed, and until their own date. everything: the scores go too."""
     folder, trial, count = Path(folder), load_trial(folder), 0
-    for name in SAVED:
-        path = folder / name
-        count += sum(p.is_file() for p in path.rglob("*")) if path.is_dir() else path.is_file()
-        shutil.rmtree(path) if path.is_dir() else path.unlink(missing_ok=True)
-    write_json(folder / "trial.json", {"format": "trial/1", "created": trial["created"], "deleted": today().isoformat(), "files_deleted": count,
-                                       "delete_days": trial["delete_days"]})
-    return sorted(p.name for p in folder.iterdir() if p.name != "trial.json")
+    kept = folder / "scores.json"
+    if trial.get("deleted"):
+        if kept.exists() and not everything and today() <= (until := date.fromisoformat(read_json(kept)["delete_by"])):
+            raise NotReady(f"Only the scores are left in {folder}, and the customer agreed that we keep them until {until}. Add --everything if they ask us to delete them")
+        kept.unlink(missing_ok=True)
+    else:
+        scores = None if everything else scores_of(folder)
+        if scores:
+            write_json(kept, scores)
+        for name in SAVED:
+            path = folder / name
+            count += sum(p.is_file() for p in path.rglob("*")) if path.is_dir() else path.is_file()
+            shutil.rmtree(path) if path.is_dir() else path.unlink(missing_ok=True)
+        write_json(folder / "trial.json", {"format": "trial/1", "created": trial["created"], "deleted": today().isoformat(), "files_deleted": count,
+                                           "delete_days": trial["delete_days"], **({"first": trial["first"]} if trial.get("first") else {})})
+    return sorted(p.name for p in folder.iterdir() if p.name not in ("trial.json", "scores.json"))
+
+
+def same_customer(folder):
+    """This trial, and every repeat of it on another version. "Delete everything" means all of them."""
+    folder = Path(folder)
+    first = load_trial(folder).get("first") or folder.name
+    return [f.parent for f in sorted(folder.parent.glob("*/trial.json")) if f.parent.name == first or read_json(f).get("first") == first]
 
 
 def overdue(root="trials"):
-    """Every trial under this folder: (name, day it must be deleted by, already deleted, late)."""
+    """Every trial under this folder: (name, what we still hold, the last day we may hold it, late)."""
     found = []
     for file in sorted(Path(root).glob("*/trial.json")):
-        gone, by = read_json(file).get("deleted"), None
-        by = None if gone else delete_by(file.parent)
-        found.append((file.parent.name, by, gone, bool(by and today() > by)))
+        gone, kept = read_json(file).get("deleted"), file.parent / "scores.json"
+        what, by = ("everything", delete_by(file.parent)) if not gone else ("only scores", date.fromisoformat(read_json(kept)["delete_by"])) if kept.exists() else ("nothing", None)
+        found.append((file.parent.name, what, by, bool(by and today() > by)))
     return found
