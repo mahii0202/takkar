@@ -267,6 +267,14 @@ def test_the_same_tests_can_be_repeated_on_a_new_version(ready, monkeypatch):
     approve(new)
     takkar(monkeypatch, "trial", "run", new)
     assert json.loads((new / "run/run.json").read_text(encoding="utf-8"))["agent"]["version"] == "fixed 2"
+    takkar(monkeypatch, "trial", "run", folder)
+    page = lambda f: (f / "run/report.html").read_text(encoding="utf-8")
+    assert "What changed since last time" not in page(folder), "the first test has nothing before it"
+    takkar(monkeypatch, "trial", "page", new)
+    assert "Version without a name, then version fixed 2." in page(new) and "Right in 2 of 2 before, 2 of 2 now" in page(new)
+    takkar(monkeypatch, "trial", "delete", folder, "--yes")
+    takkar(monkeypatch, "trial", "page", new)
+    assert "We have deleted the last results" in page(new)
     for wrong in ("", "fixed 2"):
         with pytest.raises(SystemExit, match="Name the new version"):
             takkar(monkeypatch, "trial", "again", new, "--to", folder.parent / "third", "--version", wrong)
@@ -305,7 +313,7 @@ def test_only_names_scores_and_versions_stay_if_the_customer_agreed(ready, monke
     takkar(monkeypatch, "trial", "delete", folder, "--yes")
     assert sorted(p.name for p in folder.iterdir()) == ["scores.json", "trial.json"]
     kept = json.loads((folder / "scores.json").read_text(encoding="utf-8"))
-    assert set(kept) == {"format", "delete_by", "versions", "tests"} and set(kept["versions"]) == {"agent", "tests", "caller", "checks"}
+    assert set(kept) == {"format", "delete_by", "versions", "tests"} and set(kept["versions"]) == {"agent", "tests", "caller", "checks", "call_end"}
     assert len(kept["tests"]) == 5 and all(set(t) == {"name", "right", "counted", "verdict"} for t in kept["tests"])
     left = "".join(p.read_text(encoding="utf-8") for p in folder.iterdir())
     assert not re.search("Shop bot|Owner|127.0.0.1|Lajpat|Meera|5512", left), "no address, person or words from a call"
@@ -329,6 +337,18 @@ def test_without_a_clear_yes_no_score_stays(ready, monkeypatch, answer):
     assert "we keep nothing, not even the scores" in (folder / "run/report.html").read_text(encoding="utf-8")
     takkar(monkeypatch, "trial", "delete", folder, "--yes")
     assert [p.name for p in folder.iterdir()] == ["trial.json"]
+
+
+def test_a_repeat_is_compared_with_the_kept_scores(ready, monkeypatch):
+    folder, _ = ready
+    agree(folder)
+    takkar(monkeypatch, "trial", "run", folder)
+    takkar(monkeypatch, "trial", "again", folder, "--to", folder.parent / "second", "--version", "2")
+    takkar(monkeypatch, "trial", "delete", folder, "--yes")
+    approve(folder.parent / "second")
+    takkar(monkeypatch, "trial", "run", folder.parent / "second")
+    page = (folder.parent / "second/run/report.html").read_text(encoding="utf-8")
+    assert "Right in 2 of 2 before, 2 of 2 now" in page and "Careful" not in page
 
 
 def test_scores_are_not_kept_when_their_own_time_is_over(ready, monkeypatch):

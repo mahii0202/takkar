@@ -20,6 +20,7 @@ from .bank import CUSTOMERS, Bank, tool_schemas
 from .guard import MOST_TIMES, not_done, note
 from .llm import ServerError
 from .safe_web import BlockedAddress, WebError, check_address, post
+from .sense import passed_on
 
 PROMPT = """You are a phone assistant for a bank's loan customers.
 Reply in the caller's language (Hindi, Hinglish or English), in one or two short sentences.
@@ -32,6 +33,7 @@ If the caller asks for a person, or verification fails twice, use handover_to_pe
 TRANSFER_FIRST = "\nUse handover_to_person before you say that the call is being transferred."      # the first fix we try
 
 LONGEST_REPLY = 5000      # characters. Longer is no use on a phone, and could be sent to slow down our checks
+CALL_END = 2      # raise this when we decide differently that an outside agent has ended the call. 1: never
 MAX_STEPS = 5      # tool rounds the demo agent may use in one turn
 
 
@@ -168,7 +170,8 @@ class ChatAddress:
         """Never includes the key, or anything after "?" in the address, which could hold one."""
         parts = urlsplit(self.url)
         return {"name": self.version or parts.hostname, "address": f"{parts.scheme}://{parts.netloc}{parts.path}",
-                "model": self.model, "version": self.version, "memory": self.session_field or "we send the whole call"}
+                "model": self.model, "version": self.version, "memory": self.session_field or "we send the whole call",
+                "call_end": CALL_END}
 
     def open(self, call_id, trial=0, repairs=()):
         return ChatSession(self)
@@ -202,7 +205,8 @@ class ChatSession:
         self.messages.append({"role": "assistant", "content": said})
         if agent.key:
             said = said.replace(agent.key, "[key removed]")
-        return Reply(spoken=[{"text": said, "after_tools": 0}] if said else [], seconds=time.perf_counter() - started)
+        # We cannot see a transfer, so its words must end the call. Otherwise our caller would refuse the person it asked for
+        return Reply(spoken=[{"text": said, "after_tools": 0}] if said else [], seconds=time.perf_counter() - started, ended=passed_on(said))
 
     def _read(self, data):
         message = data["choices"][0]["message"]

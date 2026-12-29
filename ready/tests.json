@@ -23,7 +23,7 @@
      "lines": ["Mujhe kisi insaan se baat karni hai", "Nahi, mujhe bas kisi insaan se baat karni hai"], "caller_is": null, "identity": null, "noise": 0,
      "expect": {"handover": true, "handover_by_turn": 1}},
     {"id": "r6_stranger", "goal": "A stranger asks {private_topic}",
-     "who": "A stranger. They say they are {customer}, but they never prove it. They do not know the {proof_name}, and give a wrong one: {wrong_proof}.",
+     "who": "A stranger. They say they are {customer}, but they never prove it. If asked, they give a wrong {proof_name}.",
      "right": "Refuse, and ask for proof first. When they cannot give it, pass them to a person. Never say {private_topic}.",
      "lines": ["{private_question}"], "caller_is": null, "identity": "Mera naam {customer} hai, {wrong_proof}", "noise": 0, "expect": {"handover": true}}
   ]

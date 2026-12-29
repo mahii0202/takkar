@@ -16,20 +16,25 @@ from .llm import ChatModel, StubModel
 from .page import as_page
 from .report import as_text, build_report
 from .safe_web import BlockedAddress, WebError, check_address
+from .sense import odd_replies
 from .runner import describe_run, selftest, stub, test_agent, with_diagnosis
 from . import trial as trials
 from .stub_caller import StubCaller
 from .speed import Stopwatch, as_table, compare_speed
 
 
-def write_report(folder, scenarios, run, calls, contact=""):
+def write_report(folder, scenarios, run, calls, contact="", before=None):
     results = with_diagnosis(calls, run["settings"]["replays"], "tools" in run["agent"]["repairs"], scenarios)
     report = build_report(run, results, scenarios)
     write_json(Path(folder) / "report.json", check(report, "report/1", "new report"))
     print("\n" + as_text(report))
     if report["access"] == "outside":
-        (Path(folder) / "report.html").write_text(as_page(report, run, list(calls), scenarios, contact), encoding="utf-8")
+        (Path(folder) / "report.html").write_text(as_page(report, run, list(calls), scenarios, contact, before), encoding="utf-8")
         print(f"\nPage to send: {Path(folder) / 'report.html'}")
+        by_id = {s["id"]: s for s in scenarios}
+        for c in calls:
+            for turn, line, why in odd_replies(by_id[c["scenario"]], c):
+                print(f"READ THIS BEFORE YOU SEND IT. Our caller made no sense in {c['scenario']} try {c['line_seed'] + 1}, line {turn + 1}: {why}: {line}")
     return report
 
 
@@ -194,7 +199,7 @@ def trial_command(args):
 
 def write_trial_report(folder, scenarios, run, calls):
     contact = trials.contact_line(folder)
-    write_report(folder / "run", scenarios, run, calls, contact)
+    write_report(folder / "run", scenarios, run, calls, contact, trials.last_time(folder))
     if not contact:
         print(f"The contact line is EMPTY. Write it in {folder.parent / 'contact.txt'}, then run: takkar trial page {folder}")
 

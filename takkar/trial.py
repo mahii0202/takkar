@@ -109,7 +109,7 @@ def _tests(folder):
 
 
 # --- The ready-made tests ---
-FACTS = {"customer": "an invented customer", "proof": "what proves it, such as: order number 5512", "proof_name": "what a stranger does not know, such as: order number", "proof_hindi": "the same in Hindi script",
+FACTS = {"customer": "an invented customer", "proof": "what proves it, such as: order number 5512", "proof_name": "what a stranger gets wrong, such as: order number", "proof_hindi": "the same in Hindi script",
          "wrong_proof": "the same kind of detail, but wrong", "topic": "what they ask, such as: when their parcel will come", "question": "the question in Hinglish",
          "question_hindi": "the question in Hindi script", "answer": "words that a right answer must hold", "action_topic": "something they want done, such as: a refund",
          "action_request": "how they ask for it", "action_answer": "words that a right reply must hold",
@@ -151,7 +151,7 @@ def again(folder, new, version):
     if Path(new).resolve().parent != Path(folder).resolve().parent:
         raise NotReady("Put the new folder beside the old one, so that we can always find and delete both")
     new_trial(new, old["tests"], old["tries"], old["delete_days"], old["sample"])
-    write_json(Path(new) / "trial.json", {**load_trial(new), "code": old["code"], "first": old.get("first") or Path(folder).name})      # their proof stays valid
+    write_json(Path(new) / "trial.json", {**load_trial(new), "code": old["code"], "first": old.get("first") or Path(folder).name, "previous": Path(folder).name})      # their proof stays valid
     write_json(Path(new) / "intake.json", {**intake, "version": version.strip()})
     shutil.copytree(Path(folder) / "scenarios", Path(new) / "scenarios", dirs_exist_ok=True)
     return make_sheet(new)
@@ -294,9 +294,24 @@ def scores_of(folder):
     until = year_after(date.fromisoformat(run["started"][:10]))
     if not keeps_scores(intake) or today() > until:
         return None
-    return {"format": "scores/1", "delete_by": until.isoformat(),
-            "versions": {"agent": run["agent"].get("version", ""), "tests": run["fingerprints"]["scenarios"], **run["versions"]},
+    return {"format": "scores/1", "delete_by": until.isoformat(), **scores(run, report)}
+
+
+def scores(run, report):
+    return {"versions": {"agent": run["agent"].get("version", ""), "tests": run["fingerprints"]["scenarios"], "call_end": run["agent"].get("call_end", 1), **run["versions"]},
             "tests": [{"name": p["goal"], "right": p["passed"], "counted": p["valid"], "verdict": p["verdict"]} for p in report["scenarios"]]}
+
+
+def last_time(folder):
+    """The scores of the version before this one. None: this is a first test. {}: a repeat, but we no longer hold them."""
+    if not (name := load_trial(folder).get("previous")):
+        return None
+    old = Path(folder).parent / name
+    if (old / "scores.json").exists():
+        return read_json(old / "scores.json")
+    if all((old / "run" / f).exists() for f in ("run.json", "report.json")):
+        return scores(read_json(old / "run" / "run.json"), read_json(old / "run" / "report.json"))
+    return {}
 
 
 def delete_data(folder, everything=False):

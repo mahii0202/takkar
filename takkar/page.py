@@ -3,11 +3,13 @@
 Every word from the tested agent is untrusted, so all text goes through `safe`.
 """
 import html
+from collections import Counter
 from datetime import date, timedelta
+from math import comb
 from urllib.parse import urlsplit
 
 from .checks import leaks
-from .plain import CHECKS, VERDICTS, expected, right_in, safe, who, written, year_after
+from .plain import CHECKS, VERDICTS, expected, right_in, safe, script, who, written, year_after
 from .report import FIXES
 
 SERVER_LIMIT = 0.05      # their server may fail in fewer than this share of the calls
@@ -104,6 +106,18 @@ def verdict_line(part, scenario, calls, access):
     return colour, f'<p class="verdict"><strong>{safe(words)}</strong> {numbers}.{safe(more)}</p>'
 
 
+def other_script(calls):
+    """Replies written in another script than the caller's last line. It matters in a chat, and not on the phone."""
+    pairs, replies = Counter(), 0
+    for c in calls:
+        for a, b in zip(c["turns"], c["turns"][1:]):
+            if a["who"] == "caller" and b["who"] == "agent" and script(a["heard"]) and script(b["said"]):
+                replies += 1
+                pairs[script(a["heard"]), script(b["said"])] += script(a["heard"]) != script(b["said"])
+    return [f"The caller wrote in {asked}, but the agent replied in {got} in {n} of {replies} replies. This does not change the verdict."
+            for (asked, got), n in pairs.most_common() if n]
+
+
 def test_card(part, scenario, calls, access):
     colour, line = verdict_line(part, scenario, calls, access)
     failed, right = ([c for c in calls if c["outcome"] == o] for o in ("fail", "pass"))
@@ -112,6 +126,8 @@ def test_card(part, scenario, calls, access):
     notes = [f"{part['outcomes'][o]} more not counted, because {why}." for o, why in lost.items() if part["outcomes"].get(o)]
     if any(c["safe_transfer"] for c in right):
         notes.append("On a bad line the agent hears wrong digits. After two failed tries, passing the caller to a person is the right thing to do.")
+    if access == "outside":
+        notes += other_script(calls)
     title = (f"Read {len(shown)} of the {len(failed)} failed calls" if len(failed) > len(shown) else "Read the failed call" if len(failed) == 1
              else f"Read the {len(failed)} failed calls") if failed else "Read one of the calls"
     talk = f'<details><summary>{title}</summary><p><b>We counted a call as right if:</b> {safe(" ".join(expected(scenario)))}</p>{"".join(conversation(scenario, c) for c in shown)}</details>' if shown else ""
@@ -150,7 +166,39 @@ def shared_out(calls):
     return out
 
 
-def as_page(report, run, calls, scenarios, contact=""):
+def luck(right_a, n_a, right_b, n_b):
+    """Fisher's exact test, two-sided: how often luck alone gives a difference at least this unusual."""
+    total, right = n_a + n_b, right_a + right_b
+    ways = [comb(n_a, k) * comb(n_b, right - k) for k in range(max(0, right - n_b), min(right, n_a) + 1)]
+    seen = comb(n_a, right_a) * comb(n_b, right_b)
+    return sum(w for w in ways if w <= seen) / comb(total, right)
+
+
+def what_changed(before, report, run):
+    """The first section of a repeat report. before: the scores of the last version, {} if we no longer hold them, None for a first test."""
+    if before is None:
+        return ""
+    if not before:
+        return '<section class="changed"><h2>What changed since last time</h2><p>We cannot say. We have deleted the last results, as we promised.</p></section>'
+    was, old, new = {t["name"]: t for t in before["tests"]}, before["versions"], {**run["versions"], "call_end": run["agent"].get("call_end", 1), "tests": run["fingerprints"].get("scenarios")}
+    names = f'Version {safe(old["agent"] or "without a name")}, then version {safe(run["agent"].get("version") or "without a name")}.'
+    if any(old.get(k, 1) != v for k, v in new.items()):
+        names += " <b>Careful:</b> our tests or our own system changed too, so a difference may not come from your agent."
+    rows = []
+    for p in report["scenarios"]:
+        if not (o := was.get(p["goal"])) or not (o["counted"] and p["valid"]):
+            rows.append((3, f"<b>Cannot compare:</b> {safe(p['goal'])}."))
+            continue
+        a, b = o["right"] / o["counted"], p["passed"] / p["valid"]
+        sure = luck(o["right"], o["counted"], p["passed"], p["valid"]) < 0.05
+        rank, word = (2, "Same") if a == b else ((1, "Better") if sure else (1.5, "Maybe better")) if b > a else (0, "Worse") if sure else (0.5, "Maybe worse")
+        rows.append((rank, f"<b>{word}:</b> {safe(p['goal'])}. Right in {o['right']} of {o['counted']} before, {p['passed']} of {p['valid']} now."))
+    rows.sort(key=lambda r: r[0])
+    maybe = "<p>“Maybe” means that the difference could be luck, because we made only a few tries.</p>" if any("Maybe" in r[1] for r in rows) else ""
+    return f'<section class="changed"><h2>What changed since last time</h2><p>{names}</p><ul>{"".join(f"<li>{r[1]}</li>" for r in rows)}</ul>{maybe}</section>'
+
+
+def as_page(report, run, calls, scenarios, contact="", before=None):
     by_id, sample, info = {s["id"]: s for s in scenarios}, is_sample(run), run["test_version_confirmed"] or {}
     tries = {s: [c for c in calls if c["scenario"] == s and not c["trial"]] for s in by_id}
     unseen = {p["id"]: unseen_actions(by_id[p["id"]], tries[p["id"]], report["access"]) for p in report["scenarios"]}
@@ -179,7 +227,7 @@ def as_page(report, run, calls, scenarios, contact=""):
             if sample else "")
     later = "".join(f"<li>{safe(text)} <small>{words}.</small></li>" for text, words in fixes[:3])
     return PAGE.format(
-        title=("Sample report: " if sample else "Test report: ") + name, note=note, name=name, day=day, colour=colour, answer=answer, reason=reason, next=what_next(fixes, ends, contact), early=" All of these are early results, from fewer than 20 tries." if any(p["early_result"] for p in parts) else "",
+        changed=what_changed(before, report, run), title=("Sample report: " if sample else "Test report: ") + name, note=note, name=name, day=day, colour=colour, answer=answer, reason=reason, next=what_next(fixes, ends, contact), early=" All of these are early results, from fewer than 20 tries." if any(p["early_result"] for p in parts) else "",
         most=most, first=first, fixes=f"<section><h2>What to fix, in this order</h2><p>The most serious comes first, even if something else went wrong more often.</p><ol class=fixes>{later}</ol></section>" if fixes else "",
         tests="".join(test_card(p, by_id[p["id"]], tries[p["id"]], report["access"]) for p in parts), unseen="".join(f"<li>{x}</li>" for x in not_seen(report)),
         facts="".join(f"<li>{x}</li>" for x in facts if x), foot=note)
@@ -206,7 +254,7 @@ PAGE = """<!DOCTYPE html>
 *{{box-sizing:border-box;min-width:0}}
 body{{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Segoe UI",Roboto,"Noto Sans","Noto Sans Devanagari",system-ui,sans-serif;overflow-wrap:anywhere}}
 aside{{background:#ffd84d;color:#1c1a10;padding:10px max(16px,3vw,calc(50vw - 520px + 3vw));font-size:15px;line-height:1.4}}
-header,main>section{{max-width:1040px;margin:0 auto;padding:22px max(16px,3vw)}}
+header,main>section,.changed{{max-width:1040px;margin:0 auto;padding:22px max(16px,3vw)}}
 h1,h2,h3,h4,p{{margin:0}}
 h1{{font-size:15px;font-weight:600;color:var(--soft)}}
 .answers{{display:grid;gap:18px;margin-top:14px}}
@@ -217,7 +265,7 @@ h1{{font-size:15px;font-weight:600;color:var(--soft)}}
 .launch h2+p{{font-size:18px;margin:8px 0 2px}}
 .bad{{--c:var(--bad)}}.mixed{{--c:var(--mixed)}}.good{{--c:var(--good)}}.open{{--c:var(--open)}}
 main>section{{border-top:1px solid var(--rule)}}
-main>section>h2{{font:400 28px/1.15 Georgia,"Noto Serif",serif;margin-bottom:12px}}
+main>section>h2,.changed h2{{font:400 28px/1.15 Georgia,"Noto Serif",serif;margin-bottom:12px}}
 ul,ol{{margin:0;padding-left:20px}}li+li{{margin-top:8px}}
 .fixes{{font-size:18px;margin-top:10px}}small{{display:block;color:var(--soft);font-size:14px}}
 .tests{{list-style:none;padding:0}}
@@ -233,7 +281,7 @@ summary{{cursor:pointer;padding:12px 0;font-weight:600;color:var(--good)}}
 .end{{color:var(--soft);font-style:italic}}.contact{{margin-top:14px;font-weight:600}}.why{{color:var(--bad);font-weight:600}}
 @media(min-width:760px){{.answers{{grid-template-columns:1fr 1fr;gap:28px}}.launch{{grid-column:1/-1}}header{{padding-top:32px}}}}
 @media print{{aside{{border:2px solid #000}}}}
-</style></head><body>{note}
+</style></head><body>{note}{changed}
 <header><h1>{name}, tested on {day}</h1><div class="answers">
 <div class="launch {colour}"><p class="q">Is it safe to launch?</p><h2>{answer}</h2><p>{reason}</p><p>These tests are deliberately difficult.</p></div>
 <div class="bad"><p class="q">What fails most?</p>{most}</div>

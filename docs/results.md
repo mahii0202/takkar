@@ -494,3 +494,19 @@ lost to our caller, wrong facts heard, time to write a line, and how natural peo
 The 4-bit files by Unsloth carry the same licence. Apache 2.0 asks us to keep the licence and notices if we pass the files on.
 
 Not run yet.
+
+### A mistake in our caller, found on 29 December 2026
+
+When an outside agent said "I am connecting you to our staff", our caller kept talking, and could refuse the person it had
+asked for. The caller stops only when the agent's system reports a transfer, and from outside we only hear the words.
+
+- **Outside agents:** fixed in the connector. The call now ends when the agent says it is passing the caller on and asks
+  nothing more. Only our invented sample shop was affected. No outside agent has been tested yet.
+- **Our own agent with Sarvam-30B:** we read all 1,080 saved calls again (360 from the two baselines, with their replays, and 720
+  from the first agent fix). One is affected: agent B, `h03_angry_manager_hindi`, try 10. The agent said "please wait, I am
+  transferring you", but used no tool, and the caller then refused. It failed for two false claims and a missing transfer. Without the extra
+  line it would still fail, with perhaps one false claim instead of two. No pass or fail changes.
+- **In the other calls where the agent named a transfer too early,** it also asked a question, so the caller's answer made sense.
+- **The frozen caller (version 4) is not changed.** Results stay as they were published.
+- **New test:** `tests/test_sense.py` reads whole sample conversations for caller lines that make no sense. The same reader
+  warns us before a customer's report is sent.

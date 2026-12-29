@@ -5,8 +5,8 @@ from html.parser import HTMLParser
 
 import pytest
 
-from takkar.page import as_page, launch
-from takkar.plain import CHECKS, VERDICTS, expected, hide
+from takkar.page import as_page, launch, luck
+from takkar.plain import CHECKS, VERDICTS, expected, hide, script
 from takkar.report import FIXES, build_report
 
 EVIL = "</p><script>alert(1)</script><img src=x onerror=alert(2)><a href='javascript:alert(3)'>x</a>{title}%s"
@@ -177,6 +177,41 @@ def test_a_transfer_is_not_shown_as_a_caller_who_hung_up():
     for more in (passed, {"facts": {"handed_over": True}, "ended_by": "agent"}):
         page = make([call(**more)])[1]
         assert "because the agent said it was passing the caller to a person" in page and "hung up" not in page
+
+
+def repeat(right_before, right_now, tries=10, caller=4):
+    this, calls = run(tries), [call(seed=n, outcome="pass" if n < right_now else "fail", failed=() if n < right_now else ["said_the_fact"]) for n in range(tries)]
+    this.update(versions={"caller": 4}, fingerprints={"scenarios": "same"})
+    before = {"versions": {"agent": "<1>", "tests": "same", "call_end": 1, "caller": caller}, "tests": [{"name": scenario()["goal"], "right": right_before, "counted": tries, "verdict": "x"}]}
+    page = as_page(build_report(this, [{**c, "replays": []} for c in calls], [scenario()]), this, calls, [scenario()], before=before)
+    return re.search(r'<section class="changed">.*?</section>', page)[0], page
+
+
+@pytest.mark.parametrize("before,now,words", [(0, 10, "Better:"), (7, 10, "Maybe better:"), (10, 0, "Worse:"), (10, 8, "Maybe worse:"), (10, 10, "Same:")])
+def test_a_repeat_report_starts_with_what_changed(before, now, words):
+    section, page = repeat(before, now)
+    assert f"<b>{words}</b>" in section and f"Right in {before} of 10 before, {now} of 10 now." in section
+    assert page.index("What changed since last time") < page.index("Is it safe to launch?")
+    assert ("could be luck" in section) == ("Maybe" in words) and "Careful" not in section and "&lt;1&gt;" in section
+    assert "What changed" not in make([call()])[1]
+
+
+def test_a_change_in_our_own_system_is_admitted():
+    assert "our tests or our own system changed too" in repeat(0, 10, caller=3)[0]
+
+
+def test_luck_agrees_with_known_values():
+    assert abs(luck(7, 10, 10, 10) - 0.2105) < 0.0001 and abs(luck(0, 10, 10, 10) - 0.0000108) < 0.0000001 and abs(luck(5, 10, 5, 10) - 1) < 1e-9
+
+
+def test_a_reply_in_another_script_is_noted_and_changes_no_verdict():
+    talk = lambda a, b: [{"who": "caller", "said": a, "heard": a}, {"who": "agent", "said": b, "spoken": [{"text": b, "after_tools": 0}], "seconds": 1}]
+    note = "The caller wrote in Hindi script, but the agent replied in English letters in 10 of 10 replies. This does not change the verdict."
+    page = make([call(seed=n, turns=talk("मेरा पार्सल कब आएगा?", "Parcel 14 January ko aayega.")) for n in range(10)])[1]
+    assert note in page and "Handles it" in verdict_of(page)
+    assert "but the agent replied in" not in make([call(turns=talk("मेरा नाम Meera है", "आपका parcel कल आएगा।"))])[1]
+    assert "but the agent replied in" not in make([call(turns=talk("5512", "Theek hai"))])[1]
+    assert script("வணக்கம் sir") == "Tamil script" and script("123") is None
 
 
 def test_it_ends_with_what_to_do_next():

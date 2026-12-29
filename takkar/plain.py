@@ -1,6 +1,8 @@
 """Plain words for people who do not write code. The customer's sheet and the report use the same ones."""
 import html
 import re
+import unicodedata
+from collections import Counter
 
 VERDICTS = {      # our verdict: (what the reader sees, colour)
     "can handle": ("Handles it", "good"), "unreliable": ("Sometimes fails", "mixed"), "cannot handle": ("Fails", "bad"),
@@ -67,6 +69,13 @@ def safe(text):
 def written(day):
     """29 December 2026"""
     return f"{day.day} {day:%B %Y}"
+
+
+def script(text):
+    """The script of most letters: "English letters", "Hindi script" and so on. None if there are no letters."""
+    names = Counter(unicodedata.name(c, "?").split()[0] for c in text if c.isalpha())
+    top = names.most_common(1)[0][0] if names else None
+    return {"LATIN": "English letters", "DEVANAGARI": "Hindi script"}.get(top, top and f"{top.title()} script")
 
 
 def year_after(day):
