@@ -1,5 +1,6 @@
 """python -m takkar run | report | selftest | compare | rescore"""
 import argparse
+import ipaddress
 import json
 import os
 from datetime import datetime, timezone
@@ -12,9 +13,11 @@ from .connectors import ChatAddress, DemoAgent
 from .experiment import run_experiment
 from .formats import Calls, FormatError, check, load_run, load_scenarios, open_run, read_json, write_json
 from .llm import ChatModel, StubModel
+from .page import as_page
 from .report import as_text, build_report
-from .safe_web import BlockedAddress, WebError
+from .safe_web import BlockedAddress, WebError, check_address
 from .runner import describe_run, selftest, stub, test_agent, with_diagnosis
+from . import trial as trials
 from .stub_caller import StubCaller
 from .speed import Stopwatch, as_table, compare_speed
 
@@ -24,6 +27,9 @@ def write_report(folder, scenarios, run, calls):
     report = build_report(run, results, scenarios)
     write_json(Path(folder) / "report.json", check(report, "report/1", "new report"))
     print("\n" + as_text(report))
+    if report["access"] == "outside":
+        (Path(folder) / "report.html").write_text(as_page(report, run, list(calls), scenarios), encoding="utf-8")
+        print(f"\nPage to send: {Path(folder) / 'report.html'}")
     return report
 
 
@@ -37,6 +43,8 @@ def connect(args, scenarios):
     if not (args.confirmed_by or "").strip():
         raise SystemExit(f'Their agent could do real things. Ask its owner to confirm: "{TEST_VERSION}"\n'
                          "Then add --confirmed-by with their name")
+    if not ipaddress.ip_address(check_address(args.agent_url, args.allow_local)[1].split("%")[0]).is_loopback:
+        raise SystemExit("Somebody else's agent needs an approved trial first. Start with: takkar trial new trials/NAME")
     unclear = [s["id"] for s in scenarios if not {"say", "tickets", "handover"} & s["expect"].keys()]
     if unclear:
         raise SystemExit(f"From outside we can only judge what is said. No spoken result is expected in: {', '.join(unclear)}")
@@ -147,6 +155,46 @@ def report_command(args):
     write_report(args.folder, load_scenarios(args.scenarios), run, calls)
 
 
+def trial_command(args):
+    folder = Path(args.folder)
+    if args.step == "new":
+        made = trials.new_trial(folder, args.tests, args.tries, args.delete_days, args.sample)
+        print(f"Send {folder / 'intake.html'} to the customer. They send back intake.json. Our code for this trial: {made['code']}")
+    elif args.step == "sheet":
+        planned = trials.make_sheet(folder)
+        print(f"Send {folder / 'approval.html'} to the customer: {planned['calls']} calls, at most {planned['most_messages']} messages. They send back approval.json")
+    elif args.step == "run":
+        run_trial(folder, args.key_env)
+    elif args.step == "delete":
+        if not args.yes:
+            raise SystemExit(f"This deletes everything the customer sent and all calls in {folder}. It cannot be undone. Add --yes to do it")
+        left = trials.delete_data(folder)
+        print("Deleted. Also delete their e-mails and attachments, and any key they gave us" + (f". Not ours, so still there: {', '.join(left)}" if left else ""))
+    else:
+        found = trials.overdue(folder)
+        for name, by, gone, late in found:
+            print(f"{name:24} " + (f"deleted on {gone}" if gone else f"{'LATE: ' if late else ''}delete by {by}"))
+        if any(late for *_, late in found):
+            raise SystemExit("Some data should have been deleted already")
+
+
+def run_trial(folder, key_env=None):
+    """The lock is checked first, each time. A stopped run continues, and repeats no finished call."""
+    trial, intake, scenarios, planned, confirmed = trials.unlock(folder)
+    key = os.environ.get(key_env) if key_env else None
+    if key_env and not key:
+        raise SystemExit(f"The environment variable {key_env} is empty")
+    agent = trials.connect(folder, trial, intake, planned, key)
+    out = folder / "run"
+    run, calls = open_run(out, describe_run(scenarios, agent, trial["tries"], 0, confirmed), resume=(out / "run.json").exists())
+    try:
+        test_agent(scenarios, agent, trial["tries"], 0, calls, lambda text: print(text, flush=True))
+    except trials.TooManyMessages as reason:
+        print(f"STOPPED: {reason}")
+    write_report(out, scenarios, run, calls)
+    print(f"Delete their data by {trials.delete_by(folder)}: takkar trial delete {folder} --yes")
+
+
 def main():
     parser = argparse.ArgumentParser(prog="takkar")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -193,13 +241,22 @@ def main():
     ai.add_argument("--tries", type=int, default=1)
     ai.add_argument("--out", default="results/ai-calls")
     command("speed", speed_command, "compare the speed of runs made with more calls at once").add_argument("folders", nargs="+")
+    one = command("trial", trial_command, "test a customer's agent: new, sheet, run, delete, or list")
+    one.add_argument("step", choices=("new", "sheet", "run", "delete", "list"))
+    one.add_argument("folder", nargs="?", default="trials", help="the trial's folder, or for list the folder that holds all trials")
+    one.add_argument("--tests", type=int, default=10, help="new: how many tests we plan")
+    one.add_argument("--tries", type=int, default=10, help="new: tries for each test")
+    one.add_argument("--delete-days", type=int, default=30, help="new: days after the first call until we delete their data")
+    one.add_argument("--sample", action="store_true", help="new: an invented agent on this computer. The report is marked as a sample")
+    one.add_argument("--key-env", help="run: environment variable that holds their key")
+    one.add_argument("--yes", action="store_true", help="delete: really delete")
     again = command("rescore", rescore_command, "mark saved calls again with today's checks")
     again.add_argument("source")
     again.add_argument("target")
     args = parser.parse_args()
     try:
         args.action(args)
-    except (FormatError, BlockedAddress, WebError) as error:
+    except (FormatError, BlockedAddress, WebError, trials.NotReady) as error:
         raise SystemExit(str(error)) from error
 
 

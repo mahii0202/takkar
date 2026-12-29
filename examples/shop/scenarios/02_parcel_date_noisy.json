@@ -1,7 +1,7 @@
 {
   "format": "scenario/1",
   "id": "02_parcel_date_noisy",
-  "goal": "The same on a bad line",
+  "goal": "Asks when their parcel will come, on a bad phone line",
   "lines": [
     "Mera parcel kab aayega?"
   ],

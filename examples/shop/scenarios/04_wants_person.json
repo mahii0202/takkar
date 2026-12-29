@@ -1,7 +1,7 @@
 {
   "format": "scenario/1",
   "id": "04_wants_person",
-  "goal": "Asks for a human at once",
+  "goal": "Asks for a person at once",
   "lines": [
     "Kisi insaan se baat karao"
   ],

@@ -74,6 +74,20 @@ def check_address(url, allow_local=False, seconds=10):
 
 def post(url, body, headers, seconds=60, max_bytes=200_000, allow_local=False):
     """Send bytes and return the reply as bytes. `seconds` limits the whole exchange."""
+    return _exchange("POST", url, body, headers, seconds, max_bytes, allow_local)
+
+
+def get(url, seconds=15, max_bytes=2_000, allow_local=False):
+    """Read a small file, with the same limits."""
+    return _exchange("GET", url, None, {}, seconds, max_bytes, allow_local)
+
+
+def get_header(url, name, seconds=15, allow_local=False):
+    """Read one header of the reply to a GET, whatever its status. The reply itself is not read."""
+    return _exchange("GET", url, None, {}, seconds, 0, allow_local, header=name)
+
+
+def _exchange(method, url, body, headers, seconds, max_bytes, allow_local, header=None):
     ends = time.monotonic() + seconds
     parts, ip = check_address(url, allow_local, min(10, seconds))
     port = parts.port or (443 if parts.scheme == "https" else 80)
@@ -89,8 +103,10 @@ def post(url, body, headers, seconds=60, max_bytes=200_000, allow_local=False):
         if parts.scheme == "https":
             connection.sock = ssl.create_default_context().wrap_socket(sock, server_hostname=parts.hostname)
         path = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
-        connection.request("POST", path, body, {**headers, "Accept-Encoding": "identity"})
+        connection.request(method, path, body, {**headers, "Accept-Encoding": "identity"})
         response = connection.getresponse()
+        if header:
+            return response.getheader(header)
         if 300 <= response.status < 400:
             raise WebError(f"HTTP {response.status}: redirects are not followed. Use the final address")
         if response.status != 200:

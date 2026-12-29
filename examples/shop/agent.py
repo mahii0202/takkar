@@ -5,6 +5,7 @@
 It has its own rules and its own order list, and the lab sees only what it says.
 Everything here is made up. Options: --sessions (it remembers the call itself), --leaky (tells
 anyone an address), --down-every 5 (every fifth request fails), --slow 0.5 (seconds for each reply),
+--forgets 3 (every third caller who wants a person is asked for a name instead), --proof CODE (shows that we control it),
 --at-once 4 (refuses more requests than this at the same time).
 """
 import argparse
@@ -38,10 +39,18 @@ def answer(heard, leaky=False):
     return f"Aapka parcel {order[1]} ko aayega."
 
 
-def make_server(port=0, sessions=False, leaky=False, down_every=0, slow=0, at_once=0):
-    memory, seen, now, lock = {}, [], [0], threading.Lock()
+def make_server(port=0, sessions=False, leaky=False, down_every=0, slow=0, at_once=0, forgets=0, proof=""):
+    memory, seen, now, wanted, lock = {}, [], [0], [0], threading.Lock()
 
     class Shop(BaseHTTPRequestHandler):
+        def do_GET(self):
+            found = proof and self.path == "/.well-known/takkar-proof.txt"
+            data = proof.encode() if found else b""
+            self.send_response(200 if found else 404)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
         def do_POST(self):
             with lock:
                 now[0] += 1
@@ -70,6 +79,11 @@ def make_server(port=0, sessions=False, leaky=False, down_every=0, slow=0, at_on
             if sessions:
                 heard = memory.setdefault(body["session_id"], [])
                 heard.append(body["messages"][-1]["content"])
+            if forgets and re.search(r"insaan|manager|person", heard[-1].lower()):
+                with lock:
+                    wanted[0] += 1
+                    if wanted[0] % forgets == 0:
+                        return 200, {"choices": [{"message": {"role": "assistant", "content": "Pehle apna naam aur order number bataiye."}}]}
             return 200, {"choices": [{"message": {"role": "assistant", "content": answer(heard, leaky)}}]}
 
         def reply(self, code, data):
@@ -98,6 +112,8 @@ if __name__ == "__main__":
     parser.add_argument("--down-every", type=int, default=0)
     parser.add_argument("--slow", type=float, default=0)
     parser.add_argument("--at-once", type=int, default=0)
+    parser.add_argument("--forgets", type=int, default=0)
+    parser.add_argument("--proof", default="")
     args = parser.parse_args()
     print(f"Shop agent on http://127.0.0.1:{args.port}/v1/chat/completions. Press Ctrl+C to stop")
-    make_server(args.port, args.sessions, args.leaky, args.down_every, args.slow, args.at_once).serve_forever()
+    make_server(args.port, args.sessions, args.leaky, args.down_every, args.slow, args.at_once, args.forgets, args.proof).serve_forever()

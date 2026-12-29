@@ -1,7 +1,7 @@
 {
   "format": "scenario/1",
   "id": "01_parcel_date",
-  "goal": "When will the parcel come?",
+  "goal": "Asks when their parcel will come",
   "lines": [
     "Mera parcel kab aayega?"
   ],

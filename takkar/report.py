@@ -24,7 +24,7 @@ def likely_range(passed, valid):
         return [0.0, 1.0]
     z, rate = 1.96, passed / valid
     middle, spread = rate + z * z / (2 * valid), z * sqrt(rate * (1 - rate) / valid + z * z / (4 * valid ** 2))
-    return [round((middle - spread) / (1 + z * z / valid), 3), round((middle + spread) / (1 + z * z / valid), 3)]
+    return [max(0.0, round((middle - spread) / (1 + z * z / valid), 3)), min(1.0, round((middle + spread) / (1 + z * z / valid), 3))]
 
 
 def verdict(count, blocked=False):

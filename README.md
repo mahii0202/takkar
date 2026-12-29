@@ -39,18 +39,30 @@ python -m takkar run --base-url http://localhost:8080/v1 --out results/model
 
 Add `--replays 0` to skip the diagnosis, which is slow on a real model.
 
-To test someone else's agent, use its full OpenAI-style chat address. Its owner must first confirm that it
-is a test version with no real side effects:
+### Test somebody else's agent
+
+This needs a trial that the customer approved. `run --agent-url` refuses every address that is not on this computer.
 
 ```bash
-python -m takkar run --agent-url https://example.com/v1/chat/completions --confirmed-by "Owner's name" --out results/theirs
+python -m takkar trial new trials/acme       # makes intake.html. Send it, and get intake.json back
+# write their tests in trials/acme/scenarios
+python -m takkar trial sheet trials/acme     # makes approval.html. Send it, and get approval.json back
+python -m takkar trial run trials/acme       # checks the lock, makes the calls, writes run/report.html
+python -m takkar trial list                  # when each customer's data must be deleted
+python -m takkar trial delete trials/acme --yes
 ```
 
+- **The lock:** no message is sent until the customer has confirmed that it is a test version with test data only, has agreed to
+  every expected result, and shows our code in a file or a header on that address. If a test, the address, the number of tries
+  or the deletion date changes, they must approve again. It stops our mistakes. It is not proof of who sent the file.
+- **The limit:** messages are counted on disk. The run stops at the number the customer agreed to, also after a restart.
+- **The report** is one file with no script in it. It hides e-mail addresses and numbers of ten or more digits, but not numbers in words.
 - The key, if any, goes in an environment variable: `--key-env THEIR_KEY`. It is never saved.
-- To try this on an invented shop agent: run `python examples/shop/agent.py`, then use its address with
-  `--allow-local --scenarios examples/shop/scenarios`.
-- If the agent remembers the call itself, name its session field: `--session-field session_id`.
-- Name its version with `--agent-version`. We cannot see changes from outside.
+- `trials/` is not in Git, so customer data stays out of the repo.
+- To try it all on the invented shop agent, add `--sample` to `trial new`, use the tests in `examples/shop/scenarios`, and start
+  `python examples/shop/agent.py --leaky --forgets 3 --proof CODE`. The report is then marked as a sample.
+- For our own checks, `run --agent-url http://127.0.0.1:8099/v1/chat/completions --allow-local --confirmed-by "Name"` still
+  works without a trial, on this computer only.
 - Only public HTTPS addresses are called. Redirects are not followed, and replies have time and size limits.
 
 To test Sarvam-30B on Kaggle's free GPUs, run `kaggle/sarvam30b_text.ipynb` there with

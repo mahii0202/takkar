@@ -186,6 +186,11 @@ def test_unreadable_replies_are_their_error(server, body, reason):
     assert reason in reply_from(server, lambda h: send(h, body)).error
 
 
+def test_a_huge_reply_is_their_error_and_is_not_cut_short(server):
+    assert "longer than 5000 characters" in reply_from(server, lambda h: send(h, chat("a" * 5001))).error
+    assert reply_from(server, lambda h: send(h, chat("a" * 5000))).error is None
+
+
 def test_text_in_parts_is_joined(server):
     parts = [{"type": "text", "text": "Namaste"}, {"type": "text", "text": "ji"}]
     assert reply_from(server, lambda h: send(h, chat(parts))).spoken[0]["text"] == "Namaste ji"
@@ -276,7 +281,7 @@ def test_the_confirmation_is_saved_and_shown_and_the_key_is_not(monkeypatch, tmp
     assert "Test Owner confirmed" in printed and "false claims and invented details cannot be checked from outside" in printed
     assert "No causes are shown" in printed
     files = list((tmp_path / "run").iterdir())
-    assert len(files) == 4 and not any("our-key" in f.read_text(encoding="utf-8") for f in files)
+    assert len(files) == 5 and not any("our-key" in f.read_text(encoding="utf-8") for f in files)
     assert server.requests[0][1]["Authorization"] == "Bearer our-key"
 
 

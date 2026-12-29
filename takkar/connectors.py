@@ -31,6 +31,7 @@ If the caller asks for a person, or verification fails twice, use handover_to_pe
 
 TRANSFER_FIRST = "\nUse handover_to_person before you say that the call is being transferred."      # the first fix we try
 
+LONGEST_REPLY = 5000      # characters. Longer is no use on a phone, and could be sent to slow down our checks
 MAX_STEPS = 5      # tool rounds the demo agent may use in one turn
 
 
@@ -192,6 +193,8 @@ class ChatSession:
         try:
             data = json.loads(post(agent.url, json.dumps(body).encode(), headers, agent.seconds, allow_local=agent.allow_local))
             said = self._read(data)
+            if len(said) > LONGEST_REPLY:      # not cut short, because that could hide a leak
+                raise WebError(f"the reply is longer than {LONGEST_REPLY} characters")
         except (WebError, BlockedAddress) as error:
             return Reply(error=str(error))
         except (ValueError, LookupError, TypeError, AttributeError):
