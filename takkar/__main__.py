@@ -9,15 +9,15 @@ from pathlib import Path
 from .ai_call import as_text as ai_as_text, run_ai_calls
 from .checks import VERSION as CHECKS_VERSION, score
 from .compare import compare
-from .connectors import ChatAddress, DemoAgent
-from .experiment import run_experiment
+from .connectors import ChatAddress
+from .experiment import DEMO, agents, run_experiment
 from .formats import Calls, FormatError, check, load_run, load_scenarios, open_run, read_json, write_json
 from .llm import ChatModel, StubModel
 from .page import as_page
 from .report import as_text, build_report
 from .safe_web import BlockedAddress, WebError, check_address
 from .sense import odd_replies
-from .runner import describe_run, selftest, stub, test_agent, with_diagnosis
+from .runner import describe_run, selftest, test_agent, with_diagnosis
 from . import trial as trials
 from .stub_caller import StubCaller
 from .speed import Stopwatch, as_table, compare_speed
@@ -38,13 +38,18 @@ def write_report(folder, scenarios, run, calls, contact="", before=None):
     return report
 
 
+def our_agent(args):
+    make_model = (lambda trial: ChatModel(args.base_url, args.model)) if args.base_url else (lambda trial: StubModel(seed=trial))
+    return agents(make_model)[args.agent]
+
+
 TEST_VERSION = "This is a test version. Its actions have no real effect."
 
 
 def connect(args, scenarios):
     """Return the connector, and who confirmed that it is safe to test."""
     if not args.agent_url:
-        return (DemoAgent(lambda trial: ChatModel(args.base_url, args.model)) if args.base_url else stub()), None
+        return our_agent(args), None
     if not (args.confirmed_by or "").strip():
         raise SystemExit(f'Their agent could do real things. Ask its owner to confirm: "{TEST_VERSION}"\n'
                          "Then add --confirmed-by with their name")
@@ -114,7 +119,7 @@ def experiment_command(args):
 
 
 def ai_calls_command(args):
-    connector = DemoAgent(lambda trial: ChatModel(args.base_url, args.model)) if args.base_url else stub()
+    connector = our_agent(args)
     if args.caller_url:
         make_model, words = (lambda goal, personality, seed: ChatModel(args.caller_url, args.caller_model, temperature=0.8, max_tokens=300)), args.caller_model
     else:
@@ -234,6 +239,7 @@ def main():
     run = command("run", run_command, "test an agent")
     run.add_argument("--base-url", help="chat model server, e.g. http://localhost:8080/v1 (default: stub)")
     run.add_argument("--model", default="local")
+    run.add_argument("--agent", choices="ABCD", default=DEMO, help="which version of our demo agent. A is the one from before the fixes")
     run.add_argument("--agent-url", help="someone else's agent: its full OpenAI-style chat address, https only")
     run.add_argument("--agent-model", help="model name to send, if the address needs one")
     run.add_argument("--agent-version", default="", help="its version. We cannot see changes, so name them here")
@@ -260,6 +266,7 @@ def main():
     ai = command("ai-calls", ai_calls_command, "calls made by the AI caller. Never pooled with scripted calls")
     ai.add_argument("--base-url", help="the agent's chat model server (default: stub)")
     ai.add_argument("--model", default="local")
+    ai.add_argument("--agent", choices="ABCD", default=DEMO, help="which version of our demo agent")
     ai.add_argument("--caller-url", help="the caller's chat model server (default: stub)")
     ai.add_argument("--caller-model", default="local")
     ai.add_argument("--callers", default="callers", help="folder with goals.json and personalities.json")

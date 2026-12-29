@@ -95,7 +95,7 @@ def run_on_a_bad_line(monkeypatch, tmp_path, out):
     folder = tmp_path / "scenarios"
     folder.mkdir()
     (folder / "02.json").write_text(json.dumps(NOISY[0]), encoding="utf-8")
-    monkeypatch.setattr("takkar.__main__.stub", lambda: stub("never_gives_up"))
+    monkeypatch.setattr("takkar.__main__.our_agent", lambda args: stub("never_gives_up"))
     run_command(monkeypatch, "run", "--out", out, "--scenarios", folder)
     return folder
 

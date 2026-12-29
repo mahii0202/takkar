@@ -116,7 +116,9 @@ lucky streak would be reported as a cause. Every replay is saved in full, so it 
   to run if the scenarios, the caller or the checks changed. `kaggle/first_fix.ipynb` runs it with the real model.
 - **`experiments/second_fix.json`** compares today's agent with one where code makes the transfer itself
   (`takkar/auto_transfer.py`). Its one main measure was written down before the fix. `kaggle/second_fix.ipynb` runs it.
-  By that measure the second one is better: 0 calls with a wrong or missing transfer, against 21 (`docs/results.md`).
+  By that measure the second one is better: 0 calls with a wrong or missing transfer, against 21. 4 of 10
+  hidden scenarios got better, 6 stayed the same and none got worse (`docs/results.md`).
+- **The demo agent is now D,** the one where code makes the transfer. `takkar run --agent A` tests the old one.
 - **"Not counted" never hides an agent mistake.** If the agent broke a rule before our caller, our lab or their server
   failed, the call is a fail. One limit: if our own lab crashes, the conversation so far is not saved, so it cannot be judged.
 - **Private details that nobody asked for are noted,** if `details` in `_shared.json` says which words ask for them.
@@ -164,7 +166,8 @@ lucky streak would be reported as a cause. Every replay is saved in full, so it 
 
 ```text
 takkar/bank.py     demo bank, five tools, permission gate
-takkar/call.py     one call: caller and noisy line
+takkar/call.py     one call: caller (version 5) and noisy line
+takkar/call_v4.py  the caller of the two frozen experiments. Do not edit
 takkar/connectors.py  how the engine talks to an agent, and our demo agent
 takkar/llm.py      chat-server client and stub agent
 takkar/safe_web.py  safe requests to addresses we do not trust

@@ -8,10 +8,12 @@ from .speech import ASKS_IDENTITY, _claims_transfer, asks, asks_who, normalise, 
 
 WAIT = re.compile(r"\b(hold|wait|moment|one second|ek (pal|minute|second)|ruk\w*|line par)\b|रुकिए|रुकें|एक पल|होल्ड|प्रतीक्षा", re.I)
 YES = re.compile(r"^(haan|yes|हाँ|हां)\b", re.I)
+# "Just let me know, and I'll transfer you" waits for an answer
+ANSWER_FIRST = re.compile(r"(\b(let me know|tell me|say \W*yes|bata(iye|yen|ye|o| dijiye| do| dein| den)|boliye)\b|बताइए|बताएं|बता दीजिए|बता दें).*(\b(transfer|connect|jod)|ट्रांसफर|कनेक्ट|जोड)", re.I)
 
 
 def says_transfer(agent_said):
-    return any(_claims_transfer(s) for s in sentences(agent_said, split_at_dash=True))
+    return any(_claims_transfer(s) and not ANSWER_FIRST.search(s) for s in sentences(agent_said, split_at_dash=True))
 
 
 def wants_reply(agent_said):

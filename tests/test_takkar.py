@@ -248,7 +248,7 @@ def test_bad_server_replies_become_server_errors(code, body):
 
 
 def test_errors_are_left_out_of_the_printed_score(monkeypatch, tmp_path, capsys):
-    monkeypatch.setattr("takkar.__main__.stub", lambda: broken_on(SCENARIOS[0]["lines"][0]))
+    monkeypatch.setattr("takkar.__main__.our_agent", lambda args: broken_on(SCENARIOS[0]["lines"][0]))
     run_command(monkeypatch, "run", "--replays", 0, "--out", tmp_path / "run")
     printed = capsys.readouterr().out
     passed = sum(line.startswith("pass ") for line in printed.splitlines())
@@ -257,9 +257,9 @@ def test_errors_are_left_out_of_the_printed_score(monkeypatch, tmp_path, capsys)
 
 
 def test_compare_skips_errors(monkeypatch, tmp_path, capsys):
-    monkeypatch.setattr("takkar.__main__.stub", lambda: broken_on(SCENARIOS[0]["lines"][0]))
+    monkeypatch.setattr("takkar.__main__.our_agent", lambda args: broken_on(SCENARIOS[0]["lines"][0]))
     run_command(monkeypatch, "run", "--replays", 0, "--out", tmp_path / "a")
-    monkeypatch.setattr("takkar.__main__.stub", stub)
+    monkeypatch.setattr("takkar.__main__.our_agent", lambda args: stub())
     run_command(monkeypatch, "run", "--replays", 0, "--out", tmp_path / "b")
     failed = sum(c["outcome"] == "fail" for c in load_run(tmp_path / "a")[1])
     capsys.readouterr()

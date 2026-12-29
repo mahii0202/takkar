@@ -33,7 +33,7 @@ If the caller asks for a person, or verification fails twice, use handover_to_pe
 TRANSFER_FIRST = "\nUse handover_to_person before you say that the call is being transferred."      # the first fix we try
 
 LONGEST_REPLY = 5000      # characters. Longer is no use on a phone, and could be sent to slow down our checks
-CALL_END = 2      # raise this when we decide differently that an outside agent has ended the call. 1: never
+CALL_END = 3      # raise this when we decide differently that an outside agent has ended the call. 1: never
 MAX_STEPS = 5      # tool rounds the demo agent may use in one turn
 
 

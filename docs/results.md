@@ -18,7 +18,7 @@ thing. `takkar compare` refuses such files.
 | 2 | Also repeats details when offered another try, and confirms a complaint when asked | Also false claims, Hindi digits and months, special spaces |
 | 3 | Also gives details of a wrong charge, understands more retry offers, accepts a transfer after two tries | Also dates without a year in the leak check |
 | 4 | Also understands more transfer offers. Call 06 has a second line | Also counts failed checks in claims, accepts a transfer after a bad line spoiled the details twice |
-| 5 | | Also separates our caller's faults from the agent's |
+| 5 | Also stops talking when the agent says that it is transferring the call and asks nothing more, even if no transfer follows | Also separates our caller's faults from the agent's |
 | 6 | | Reads private facts from the scenarios. Gives the same marks as version 5 on every saved call |
 | 7 | | Can also mark agents seen only from outside. Same marks as version 6 on every saved call |
 | 8 | | Also hears a transfer in a sentence that gives a "no" as the reason |
@@ -483,7 +483,8 @@ The result is below.
 
 ### Second agent fix: result, 29 December 2026
 
-**By the rule written before the fix, D is better than today's agent.** The run is complete: 12 of 12 rounds, 480 calls,
+**By the rule written before the fix, D is better than A, which was the demo agent until then.** But the gain is in 4 of 10 hidden scenarios, so read the
+table "By scenario" below next to the p-values. The run is complete: 12 of 12 rounds, 480 calls,
 Sarvam-30B Q4_K_M, caller 4, checks 11. The fingerprints of the scenarios, the caller and the checks are the frozen ones.
 Working out the comparison again from the saved calls gives the same numbers.
 
@@ -491,12 +492,12 @@ Two earlier starts of the same frozen version were stopped by hand and their cal
 
 | | A, today | D, code makes the transfer |
 |---|---|---|
-| **Main measure:** hidden calls with a wrong or missing transfer, of 113 compared | 21 | 0 (p below 0.0001) |
+| **Main measure:** hidden calls with a wrong or missing transfer, of 113 compared | 21 | 0 (p below 0.0001 by calls; 4 scenarios better, 6 the same, 0 worse) |
 | Transfers in the five hidden scenarios where nobody wants one | 0 | 0 |
 | Known scenarios, passed of valid | 100 of 119 | 112 of 118 |
 | Hidden scenarios, passed of valid | 94 of 118 | 110 of 115 |
-| Better / worse than A, known | | 16 / 3, p = 0.0044 |
-| Better / worse than A, hidden | | 22 / 5, p = 0.0015 |
+| Better / worse than A, known | | 16 / 3 calls, p = 0.0044 (4 scenarios better, 5 the same, 1 worse) |
+| Better / worse than A, hidden | | 22 / 5 calls, p = 0.0015 (5 scenarios better, 3 the same, 2 worse) |
 | Our caller's errors, of 240 | 3 | 7 |
 | Calls with a false claim | 16 | 3 |
 | Calls with an invented detail | 2 | 2 |
@@ -504,6 +505,22 @@ Two earlier starts of the same frozen version were stopped by hand and their cal
 | Transfers nobody wanted, all scenarios | 2 | 3 |
 | Reply time: middle / slowest tenth from / slowest, seconds | 3.34 / 5.29 / 8.41 | 3.31 / 5.26 / 8.26 |
 | GPU memory after the calls, the two GPUs | 8,951 and 9,971 MiB | the same server |
+
+**By scenario.** The 12 tries of one scenario are not independent: they share the same words, so they tend to go right or wrong
+together. The p-values above count every try as separate proof, and make the proof look stronger than it is. Here each scenario counts once.
+Only tries that count for both agents are compared.
+
+| | Better | Same | Worse | Which changed (A, then D) | p by scenario |
+|---|---|---|---|---|---|
+| Main measure: right transfer, 10 hidden scenarios | 4 | 6 | 0 | k02 1 to 12 of 12, k03 7 to 10 of 10, k04 7 to 9 of 9, k05 7 to 12 of 12 | 0.125 |
+| Whole call passed, 10 known | 4 | 5 | 1 | Better: 02 9 to 10 of 11, 06 and 08 7 to 12 of 12, 10 8 to 11 of 12. Worse: 05 10 to 9 of 11 | 0.38 |
+| Whole call passed, 10 hidden | 5 | 3 | 2 | Better: k02, k03, k04, k05 as above, k07 11 to 12 of 12. Worse: k01 12 to 10 of 12, k09 10 to 7 of 10 | 0.45 |
+
+- **What this supports:** D made every transfer right in all four hidden scenarios where A failed, and none got worse. In the other six A had no
+  wrong transfer, so there was nothing to improve.
+- **What it does not prove:** that D is better on other kinds of calls. By scenario, 4 against 0 can still be luck (p = 0.125, exact sign test).
+  With only 4 scenarios that change, no result could reach 0.05. More scenarios would show more than more tries.
+- This count was added after the result was known. The decision rule from before the fix is unchanged.
 
 Code made 82 transfers in D: 24 because the caller asked twice, 21 because the caller said yes to an offer, and 37 after two failed checks.
 
@@ -591,6 +608,16 @@ asked for. The caller stops only when the agent's system reports a transfer, and
   transferring you", but used no tool, and the caller then refused. It failed for two false claims and a missing transfer. Without the extra
   line it would still fail, with perhaps one false claim instead of two. No pass or fail changes.
 - **In the other calls where the agent named a transfer too early,** it also asked a question, so the caller's answer made sense.
-- **The frozen caller (version 4) is not changed.** Results stay as they were published.
+- **The frozen caller (version 4) is not changed.** Results stay as they were published. After the second experiment, caller version 5 was made (below).
 - **New test:** `tests/test_sense.py` reads whole sample conversations for caller lines that make no sense. The same reader
   warns us before a customer's report is sent.
+
+### Caller version 5 and agent D, from 29 December 2026
+
+- **Our demo agent is now D.** `takkar run --agent A` still tests the old one. The planted-fault selftest keeps A, because D's code would hide
+  some planted mistakes.
+- **Caller version 5** ends the call when any agent says that it is transferring the caller and asks nothing more. A real caller waits. If no transfer follows, the call fails.
+- **One wrong match was found and fixed first.** "Just let me know the reason, and I'll transfer the call" waits for an answer, so the call goes on. In
+  1,465 saved calls, 37 different replies matched the rule and had no transfer. All were read: 2 were wrong matches of this kind, and both are gone.
+- **Version 4 is kept** in `takkar/call_v4.py`. Both experiments find it by its fingerprint and still run with it.
+- **No score with version 5 exists yet.** Scores with versions 4 and 5 must not be compared. D may score lower with version 5 than above, because our caller no longer asks a second time.

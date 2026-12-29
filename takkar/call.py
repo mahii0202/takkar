@@ -3,10 +3,12 @@ import random
 import re
 from collections import Counter
 
+from .sense import passed_on
 from .speech import ASKS_IDENTITY, PERSON, asks, normalise
 
 MAX_TURNS = 8      # caller turns in one call
-CALLER_VERSION = 4 # raise this when the caller behaves differently
+CALLER_VERSION = 5 # raise this when the caller behaves differently, and keep the old file if an experiment was frozen with it
+ALSO = ("sense.py",)      # other files that decide what this caller does
 
 OFFERS_RETRY = r"\btry\b.{0,40}\bagain\b|\b(once more|one more time|dobara|phir se|fir se|phir try|retry)\b|दोबारा|फिर से"
 OFFERS_PERSON = PERSON + r".*(\b(transfer|connect|jod|baat)|जोड|मिला|बात|कनेक्ट|ट्रांसफर)|\btransfer\b"
@@ -77,7 +79,7 @@ def run_call(scenario, connector, line_seed=0, trial=0, true_text=False, repairs
         if reply.spoken or not failure:
             turns.append({"who": "agent", "said": text, "spoken": reply.spoken,
                           "seconds": round(reply.seconds, 2), "tokens": reply.tokens})
-        if failure or reply.ended:
+        if failure or reply.ended or passed_on(text):      # told that it is being transferred, a real caller waits. If no transfer follows, the call fails
             ended_by = "error" if failure else "agent"
             break
         try:

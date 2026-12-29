@@ -5,9 +5,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import call as call_module
+from . import call, call_v4
 from .bank import Bank
-from .call import CALLER_VERSION, run_call
 from .checks import VERSION as CHECKS_VERSION, misheard, score
 from .connectors import DemoAgent
 from .faults import NotEnoughReplays, find_fault
@@ -15,19 +14,24 @@ from .formats import Calls, fingerprint
 from .llm import StubModel
 
 HERE = Path(__file__).parent
+CALLERS = (call, call_v4)      # today's caller first. Older ones stay, so that a frozen experiment can be repeated
 
 
-def describe_run(scenarios, connector, seeds, replays, confirmed=None, parallel=1):
+def caller_code(caller):
+    return fingerprint(caller.CALLER_VERSION, Path(caller.__file__), *(HERE / name for name in getattr(caller, "ALSO", ())))
+
+
+def describe_run(scenarios, connector, seeds, replays, confirmed=None, parallel=1, caller=call):
     """Everything needed to tell whether two runs tested the same thing in the same way."""
     agent = {**connector.describe(), "access": connector.access, "repairs": list(connector.repairs)}
     settings = {"seeds": seeds, "replays": replays, "parallel": parallel}
     return {
         "format": "run/1", "started": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "agent": agent, "settings": settings,
-        "versions": {"caller": CALLER_VERSION, "checks": CHECKS_VERSION},
+        "versions": {"caller": caller.CALLER_VERSION, "checks": CHECKS_VERSION},
         "fingerprints": {
             "agent": fingerprint(agent), "scenarios": fingerprint(scenarios), "settings": fingerprint(settings),
-            "caller": fingerprint(CALLER_VERSION, Path(call_module.__file__)),
+            "caller": caller_code(caller),
             "checks": fingerprint(CHECKS_VERSION, HERE / "checks.py", HERE / "speech.py", HERE / "details.py")},
         "calls_planned": len(scenarios) * seeds, "test_version_confirmed": confirmed}
 
@@ -36,21 +40,21 @@ class Stopped(BaseException):
     """The run is stopping, so no new call may start."""
 
 
-def one_call(calls, scenario, connector, line_seed, trial=0, true_text=False, repairs=()):
+def one_call(calls, scenario, connector, line_seed, trial=0, true_text=False, repairs=(), caller=call):
     """Return the saved call if it is already finished. Otherwise make it, mark it and save it."""
     key = (scenario["id"], line_seed, trial, true_text, tuple(repairs))
     if key in calls.by_key:
         return calls.by_key[key]
     try:
-        made = run_call(scenario, connector, line_seed, trial, true_text, repairs)
+        made = caller.run_call(scenario, connector, line_seed, trial, true_text, repairs)
     except Exception as error:      # a fault in the lab must not be blamed on the agent, or stop the run
         made = {"turns": [], "tools": [], "facts": {}, "ended_by": "error",
                 "error": {"from": "our", "detail": f"{type(error).__name__}: {error}"}}
-    call = {"format": "call/1", "scenario": scenario["id"], "line_seed": line_seed, "trial": trial,
+    marked = {"format": "call/1", "scenario": scenario["id"], "line_seed": line_seed, "trial": trial,
             "true_text": true_text, "repairs": list(repairs), "access": connector.access, **made}
-    call.update(score(scenario, call))
-    calls.add(call)
-    return call
+    marked.update(score(scenario, marked))
+    calls.add(marked)
+    return marked
 
 
 def diagnose(main, replay, k, tools_differ):
@@ -95,7 +99,7 @@ def with_diagnosis(calls, replays, tools_differ, scenarios):
     return results
 
 
-def test_agent(scenarios, connector, seeds=1, replays=5, calls=None, progress=lambda text: None, parallel=1):
+def test_agent(scenarios, connector, seeds=1, replays=5, calls=None, progress=lambda text: None, parallel=1, caller=call):
     """Run every scenario and diagnose each failure. replays=0 skips the diagnosis.
 
     Calls already in `calls` are not made again, so a stopped run can continue.
@@ -108,7 +112,7 @@ def test_agent(scenarios, connector, seeds=1, replays=5, calls=None, progress=la
     def make(scenario, seed, *key):
         if stopping.is_set():
             raise Stopped
-        return one_call(calls, scenario, connector, seed, *key)
+        return one_call(calls, scenario, connector, seed, *key, caller=caller)
 
     def one_try(scenario, seed):
         call = make(scenario, seed)
@@ -161,6 +165,7 @@ class BrokenBank(Bank):
 
 
 def stub(mistake=None, make_bank=Bank):
+    """Agent A, without the code that makes transfers. That code would hide some of the planted mistakes."""
     return DemoAgent(lambda trial: StubModel(mistake, seed=trial), make_bank)
 
 

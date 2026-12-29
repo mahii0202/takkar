@@ -139,7 +139,7 @@ def test_continuing_is_refused_if_anything_changed(tmp_path, monkeypatch, what):
     if what == "settings":
         options["replays"] = 3
     if what in ("checks", "caller"):
-        monkeypatch.setattr(runner, f"{what.upper()}_VERSION", 99)
+        monkeypatch.setattr(*((runner.call, "CALLER_VERSION") if what == "caller" else (runner, "CHECKS_VERSION")), 99)
     with pytest.raises(FormatError, match=f"{what} changed"):
         start(tmp_path / "run", agent, resume=True, **options)
 
@@ -160,10 +160,10 @@ def test_command_line_stops_and_continues(monkeypatch, tmp_path, capsys):
             return super().__call__(messages, tools)
 
     from takkar.connectors import DemoAgent
-    monkeypatch.setattr("takkar.__main__.stub", lambda: DemoAgent(lambda trial: Stops()))
+    monkeypatch.setattr("takkar.__main__.our_agent", lambda args: DemoAgent(lambda trial: Stops()))
     with pytest.raises(KeyboardInterrupt):
         run_command(monkeypatch, "run", "--out", tmp_path / "run")
-    monkeypatch.setattr("takkar.__main__.stub", stub)
+    monkeypatch.setattr("takkar.__main__.our_agent", lambda args: stub())
     run_command(monkeypatch, "run", "--out", tmp_path / "run", "--resume")
     printed = capsys.readouterr().out
     assert "2 finished calls will not be repeated" in printed and "10 of 10 valid tries passed" in printed

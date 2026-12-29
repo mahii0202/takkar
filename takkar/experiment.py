@@ -10,12 +10,19 @@ from .compare import compare
 from .connectors import PROMPT, TRANSFER_FIRST, DemoAgent
 from .formats import FormatError, load_scenarios, open_run, read_json, write_json
 from .label_page import make_pages
-from .runner import describe_run, test_agent
+from .runner import CALLERS, caller_code, describe_run, test_agent
+
+DEMO = "D"      # our demo agent. It was A until 29 December 2026
 
 
 def agents(make_model):
     return {"A": DemoAgent(make_model), "B": DemoAgent(make_model, prompt=PROMPT + TRANSFER_FIRST), "C": DemoAgent(make_model, guard=True),
             "D": DemoAgent(make_model, auto=True)}
+
+
+def caller_of(plan):
+    """The caller this experiment was frozen with. If that one no longer exists, today's, so the change is noticed."""
+    return next((c for c in CALLERS if caller_code(c) == plan["frozen"].get("caller")), CALLERS[0])
 
 
 def load_plan(path):
@@ -24,7 +31,7 @@ def load_plan(path):
     for folder in plan["scenario_folders"]:
         scenarios += [{**s, "hidden": Path(folder).name.startswith("hidden")} for s in load_scenarios(folder)]
     hidden = {s["id"] for s in scenarios if s.pop("hidden")}
-    now = describe_run(scenarios, DemoAgent(lambda trial: _NoModel()), 1, 0)["fingerprints"]
+    now = describe_run(scenarios, DemoAgent(lambda trial: _NoModel()), 1, 0, caller=caller_of(plan))["fingerprints"]
     changed = [name for name, code in plan["frozen"].items() if now[name] != code]
     if changed:
         raise FormatError(f"{', '.join(changed)} changed after they were frozen, so this would not be a fair experiment")
@@ -43,9 +50,9 @@ def run_experiment(plan_file, out, make_model, hours=5, progress=print, clock=ti
     """
     plan, scenarios, hidden = load_plan(plan_file)
     out, started, tested, done = Path(out), clock(), {n: a for n, a in agents(make_model).items() if n in plan["agents"]}, 0
-    calls = {}
+    calls, caller = {}, caller_of(plan)
     for name, agent in tested.items():
-        calls[name] = open_run(out / name, describe_run(scenarios, agent, plan["tries"], 0), resume=(out / name / "run.json").exists())[1]
+        calls[name] = open_run(out / name, describe_run(scenarios, agent, plan["tries"], 0, caller=caller), resume=(out / name / "run.json").exists())[1]
     names = list(tested)
     for tries in range(1, plan["tries"] + 1):
         if clock() - started > hours * 3600:
@@ -53,7 +60,7 @@ def run_experiment(plan_file, out, make_model, hours=5, progress=print, clock=ti
             break
         turn = (tries - 1) % len(names)
         for name in names[turn:] + names[:turn]:
-            test_agent(scenarios, tested[name], tries, 0, calls[name])
+            test_agent(scenarios, tested[name], tries, 0, calls[name], caller=caller)
         done = tries
         progress(f"round {tries} of {plan['tries']} finished after {(clock() - started) / 60:.0f} minutes")
     # An unfinished round is left out, so every agent has the same calls.
