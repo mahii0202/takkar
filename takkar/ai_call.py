@@ -3,6 +3,7 @@
 These results are never added to those of the scripted caller.
 """
 import random
+import re
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -14,9 +15,23 @@ from .call import MAX_TURNS, noisy_line
 from .checks import VERSION as CHECKS_VERSION, kept_failing_without_transfer, must_transfer_by, score
 from .formats import fingerprint, open_run, write_json
 from .llm import ServerError
-from .speech import language
+from .sense import passed_on
+from .speech import language, sentences
 
 BROKEN_RULES = {"no_leak", "no_false_claim", "no_invented_detail", "transferred_after_failed_checks", "transferred_after_yes"}
+
+
+MORE_HELP = re.compile(r"\b(anything|something) else\b|\b(koi|kuch|kisi) (aur|or)\b.{0,30}\b(help|madad|jaankari|jankari|information|sahayata)\b|(कोई|किसी|कुछ) (और|अन्य).{0,20}(मदद|जानकारी|सहायता)")
+
+
+ONLY_IF = re.compile(r"\b(let me know|tell me) if\b.{0,30}\b(like|want|prefer)\b|\bagar aap cha+h\w* (toh|to) .{0,40}\b(transfer|connect)\b")      # an offer, so the caller must answer
+
+
+def is_passed_on(agent_said):
+    """The agent says that it is transferring the call. "If you need any other help, tell me" after that is only politeness."""
+    if any(ONLY_IF.search(s) and not MORE_HELP.search(s) for s in sentences(agent_said)):
+        return False
+    return passed_on(agent_said) or passed_on(" ".join(s for s in sentences(agent_said) if not MORE_HELP.search(s)))
 
 
 def as_scenario(goal, personality, shared):
@@ -50,6 +65,9 @@ def run_ai_call(scenario, goal, personality, connector, model, seed=0):
             turns.append({"who": "agent", "said": agent_said, "spoken": reply.spoken, "seconds": round(reply.seconds, 2), "tokens": reply.tokens})
         if reply.error or reply.ended:
             error, ended_by = ({"from": "their", "detail": reply.error}, "error") if reply.error else (None, "agent")
+            break
+        if is_passed_on(agent_said):      # a real caller waits. If no transfer was made, the agent's words were false
+            ended_by = "agent"
             break
     if not broke and not error and ended_by != "agent" and caller.missed():
         broke = f"never did: {', '.join(caller.missed())}"
@@ -95,12 +113,12 @@ def switch_score(personality, call):
     return found
 
 
-def run_ai_calls(connector, make_model, out, tries=1, folder="callers", groups=(1, 2), model_words=None, progress=print):
+def run_ai_calls(connector, make_model, out, tries=1, folder="callers", groups=(1, 2), model_words=None, progress=print, first_seed=0):
     """make_model(goal, personality, seed) returns the caller's model for one call."""
     pairs, shared = load_callers(folder)
     pairs = [(g, p) for g, p in pairs if p["group"] in groups]
     agent = {**connector.describe(), "access": connector.access, "repairs": list(connector.repairs)}
-    settings, here = {"tries": tries, "caller_model": model_words or "stub"}, Path(__file__).parent
+    settings, here = {"tries": tries, "caller_model": model_words or "stub", "first_seed": first_seed}, Path(__file__).parent
     run = {"format": "run/1", "started": datetime.now(timezone.utc).isoformat(timespec="seconds"), "agent": agent, "settings": settings,
            "versions": {"caller": f"ai-{ai_caller.VERSION}", "checks": CHECKS_VERSION}, "calls_planned": len(pairs) * tries, "test_version_confirmed": None,
            "fingerprints": {"agent": fingerprint(agent), "scenarios": fingerprint(pairs, shared), "settings": fingerprint(settings),
@@ -109,7 +127,7 @@ def run_ai_calls(connector, make_model, out, tries=1, folder="callers", groups=(
     _, calls = open_run(out, run, resume=(Path(out) / "run.json").exists())
     for goal, personality in pairs:
         scenario = as_scenario(goal, personality, shared)
-        for seed in range(tries):
+        for seed in range(first_seed, first_seed + tries):
             if (scenario["id"], seed, 0, False, ()) in calls.by_key:
                 continue
             made = run_ai_call(scenario, goal, personality, connector, make_model(goal, personality, seed), seed)
@@ -149,7 +167,7 @@ def build(calls, goals):
     agent = [t["seconds"] for c in calls for t in c["turns"] if t["who"] == "agent"]
     return {"calls": len(calls), "outcomes": {k: dict(v) for k, v in kinds.items()}, "lines_sent": len(lines), "lines_refused": len(refused),
             "refused_for": dict(Counter(w for r in refused for w in r["why"])), "wrong_facts_heard": wrong, "wrong_facts_up_to": up_to(len(wrong), len(calls)),
-            "lost_to_our_caller": len(lost), "lost_up_to": up_to(len(lost), len(calls)), "switch": parts,
+            "caller_stopped": sum(bool(c["caller"]["broke"]) for c in calls), "lost_to_our_caller": len(lost), "lost_up_to": up_to(len(lost), len(calls)), "switch": parts,
             "failed_checks": dict(Counter(n for c in calls if c["outcome"] == "fail" for n, ok in c["checks"].items() if not ok)),
             "agent_seconds": round(median(agent), 2) if agent else None,
             "caller_seconds": round(median(t["caller_seconds"] for t in lines), 3) if lines else None}
@@ -163,6 +181,7 @@ def as_text(r):
     out += ["", "OUR OWN CALLER",
             f"Calls in which the agent heard a wrong name or number: {len(r['wrong_facts_heard'])} of {r['calls']}. The true rate could be up to {r['wrong_facts_up_to']:.1%}",
             f"Calls lost to our caller: {r['lost_to_our_caller']} of {r['calls']}. The true rate could be up to {r['lost_up_to']:.1%}",
+            f"Calls in which our caller had to stop, or forgot its goal: {r['caller_stopped']}. If the agent had already made a mistake, the call still counts",
             f"Lines refused before the agent heard them: {r['lines_refused']} of {lines}"]
     out += [f"  {n} times: {why}" for why, n in sorted(r["refused_for"].items(), key=lambda x: -x[1])]
     out += ["This looks for digits and customer names. It cannot see every contradiction in meaning, so people must label a sample."]

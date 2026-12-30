@@ -16,17 +16,17 @@ class ServerError(Exception):
 class ChatModel:
     """Any server with an OpenAI-style chat endpoint, such as llama.cpp."""
 
-    def __init__(self, base_url, model="local", temperature=0.5, max_tokens=1024, timeout=300):
+    def __init__(self, base_url, model="local", temperature=0.5, max_tokens=1024, timeout=300, seed=None):
         self.url = base_url.rstrip("/") + "/chat/completions"
         self.model, self.temperature = model, temperature
-        self.max_tokens, self.timeout = max_tokens, timeout
+        self.max_tokens, self.timeout, self.seed = max_tokens, timeout, seed
 
     def describe(self):
         return {"model": self.model, "address": self.url, "temperature": self.temperature, "max_tokens": self.max_tokens}
 
     def __call__(self, messages, tools):
         body = {"model": self.model, "messages": messages, "tools": tools,
-                "temperature": self.temperature, "max_tokens": self.max_tokens}
+                "temperature": self.temperature, "max_tokens": self.max_tokens, **({} if self.seed is None else {"seed": self.seed})}
         request = urllib.request.Request(
             self.url, json.dumps(body).encode(), {"Content-Type": "application/json"})
         started = time.perf_counter()

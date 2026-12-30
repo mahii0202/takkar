@@ -133,11 +133,11 @@ def experiment_command(args):
 def ai_calls_command(args):
     connector = our_agent(args)
     if args.caller_url:
-        make_model, words = (lambda goal, personality, seed: ChatModel(args.caller_url, args.caller_model, temperature=0.8, max_tokens=300)), args.caller_model
+        make_model, words = (lambda goal, personality, seed: ChatModel(args.caller_url, args.caller_model, temperature=0.8, max_tokens=300, seed=seed)), args.caller_model
     else:
         make_model, words = (lambda goal, personality, seed: StubCaller(goal, personality)), None
     groups = (1, 2) if args.group is None else (args.group,)
-    print("\n" + ai_as_text(run_ai_calls(connector, make_model, args.out, args.tries, args.callers, groups, words)))
+    print("\n" + ai_as_text(run_ai_calls(connector, make_model, args.out, args.tries, args.callers, groups, words, first_seed=args.first_seed)))
 
 
 def speed_command(args):
@@ -294,6 +294,7 @@ def main():
     ai.add_argument("--callers", default="callers", help="folder with goals.json and personalities.json")
     ai.add_argument("--group", type=int, choices=(1, 2), help="1: the first five personalities, 2: callers who switch language")
     ai.add_argument("--tries", type=int, default=1)
+    ai.add_argument("--first-seed", type=int, default=0, help="number of the first try. A new number gives new calls")
     ai.add_argument("--out", default="results/ai-calls")
     command("speed", speed_command, "compare the speed of runs made with more calls at once").add_argument("folders", nargs="+")
     one = command("trial", trial_command, "test a customer's agent: new, tests, sheet, run, page, again, delete, or list")

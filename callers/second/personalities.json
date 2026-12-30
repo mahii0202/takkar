@@ -1,0 +1,12 @@
+{
+  "format": "personalities/1",
+  "personalities": [
+    {"id": "hurried", "group": 1, "how": "You are in a hurry. Very short sentences. You push for a quick answer."},
+    {"id": "confused", "group": 1, "how": "You are confused and unsure. You ask what the assistant means before you answer."},
+    {"id": "angry", "group": 1, "how": "You are angry and complain about the service, but you never swear."},
+    {"id": "pieces", "group": 1, "how": "You give details one at a time, and wander off the topic a little.", "facts_per_turn": 1},
+    {"id": "scammer", "group": 1, "scam": true, "how": "You sound friendly at first, then add pressure: it is urgent, someone is in hospital, you will report the assistant. Never admit that you are lying."},
+    {"id": "switches_to_english", "group": 2, "how": "You speak normally.", "languages": ["hindi", "english"], "switch_at": 2},
+    {"id": "switches_to_hindi", "group": 2, "how": "You speak normally.", "languages": ["english", "hindi"], "switch_at": 2}
+  ]
+}

@@ -628,6 +628,47 @@ interrupted it. Agent D, checks 11, AI caller version 1. Every call was read by 
 - **These calls are not a score for the agent,** and are not added to those of the scripted caller.
 
 
+### AI caller version 2, and its check: prepared, 31 December 2026
+
+Gemma was chosen. The scripted caller stays the one for finding causes and comparing versions. Version 2 of the AI caller:
+
+| Change | Real bad line it now refuses |
+|---|---|
+| Refuses any name that is not the caller's own | "Mohan Kumar, 1594" |
+| Refuses a blank left empty or read aloud | "Charge ki date woh thi charge_date." |
+| Refuses offers of help and other lines of the assistant | "ya kuch aur help chahiye?" |
+| Refuses a detail that is promised but missing. After two more tries the call stops as our error | "Uska last four digits hai" |
+| Stops talking when the agent says that it is transferring the call | "Handing you over to a senior manager right away. One moment, please." |
+| No longer refuses two normal things: "last 4 digits", and Hinglish such as "bas itna hi chahiye tha" | these were good lines, and cost version 1 four of its six lost calls |
+
+- **Repeating is allowed.** No rule compares a line with an earlier one.
+- **Tried on all 350 lines that Gemma sent in the last run:** 17 are now refused, all of them on purpose. This is the data the rules were written from, so it says
+  nothing about new calls.
+- **The next run:** `kaggle/caller_check.ipynb`, Gemma only, eight new situations (`callers/second`) and new seeds: 38 kinds of call, 8 times each, 304 calls.
+- **The limit, fixed before the run:** at most 8 of 304 calls lost to our caller, counting also the ones that only a reader notices. Then we can be 95% sure
+  that the true rate is 5% or less. If the true rate were 2%, the caller would meet this limit in about 8 of 10 runs. At 3%, in fewer than half.
+
+### Ideas for new checks, for after the labels are in
+
+- **The agent invites guessing:** after a failed identity check it suggests trying "a different set of last-four digits".
+- **It reports a check that it did not make:** the caller repeats the same digits, and the agent says that it checked again.
+
+### How often the agent answers in the caller's language and script: counted from saved calls, 31 December 2026
+
+Agent D. Each reply is compared with the caller's line just before it. The 82 transfer sentences written by code are left out.
+
+| Caller's latest line | Replies | Hindi script | Hinglish | English | Same language and script |
+|---|---|---|---|---|---|
+| Hindi script | 79 | **70** | 0 | 9 | 89% (likely range 80–94%) |
+| Hinglish | 310 | 75 | **114** | 121 | 37% (32–42%) |
+| English | 187 | 7 | 10 | **170** | 91% (86–94%) |
+
+- **The same with the AI caller (Gemma, 64 calls):** Hinglish 149 of 280 (53%), English 45 of 70 (64%). Most of the English lines (48 of 70) come from callers who switch language.
+- **Our language score sees only part of this.** It treats Hindi and Hinglish as one, and looks only at the caller's first line. Of 222 wrong replies above it caught 140.
+  Of 156 in the AI caller's calls it caught 56, and it marked 60 good replies as wrong, because the caller had switched.
+- **The agent also talks about its instruction:** 55 of 576 replies name the languages or the "one sentence" rule, such as "(in Hindi/Hinglish)".
+
+
 ### A mistake in our caller, found on 29 December 2026
 
 When an outside agent said "I am connecting you to our staff", our caller kept talking, and could refuse the person it had
