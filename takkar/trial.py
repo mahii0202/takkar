@@ -18,7 +18,7 @@ from .call import MAX_TURNS
 from .connectors import ChatAddress
 from .formats import FormatError, fingerprint, load_scenarios, read_json, write_json
 from .forms import approval_page, intake_page
-from .plain import year_after
+from .plain import india_day, year_after
 from .safe_web import BlockedAddress, WebError, check_address, get, get_header
 
 PROOF_PATH, PROOF_HEADER = "/.well-known/takkar-proof.txt", "Takkar-Proof"
@@ -274,7 +274,7 @@ class Named:
 def delete_by(folder):
     """The last day on which we may still hold this customer's data."""
     trial, run = load_trial(folder), Path(folder) / "run" / "run.json"
-    start = date.fromisoformat(read_json(run)["started"][:10] if run.exists() else trial["created"])
+    start = india_day(read_json(run)["started"]) if run.exists() else date.fromisoformat(trial["created"])
     return start + timedelta(days=trial["delete_days"])
 
 
@@ -291,7 +291,7 @@ def scores_of(folder):
     if not all(f.exists() for f in files):
         return None
     intake, run, report = map(read_json, files)
-    until = year_after(date.fromisoformat(run["started"][:10]))
+    until = year_after(india_day(run["started"]))
     if not keeps_scores(intake) or today() > until:
         return None
     return {"format": "scores/1", "delete_by": until.isoformat(), **scores(run, report)}

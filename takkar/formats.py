@@ -27,6 +27,7 @@ SPECS = {      # field: allowed types. A field marked "?" may be missing
         "calls_planned": int, "test_version_confirmed": (dict, NONE), "rescored?": bool},
     "speed/1": {
         "format": str, "parallel": int, "calls": int, "seconds": (int, float), "gpu_memory_mb": (int, NONE)},
+    "by-hand/1": {"format": str, "caution?": str, "scores?": dict, "calls?": list, "fixes?": list, "fix_notes?": dict, "leave_out?": list, "our_expectation?": list},
     "report/1": {
         "format": str, "started": str, "agent": dict, "access": str, "versions": dict,
         "test_version_confirmed": (dict, NONE), "calls_planned": int, "tries": int, "outcomes": dict,

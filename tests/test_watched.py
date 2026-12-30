@@ -299,3 +299,38 @@ def test_what_we_noticed_is_shown_and_changes_no_score(folder, agent, monkeypatc
     notes.write_text('"text"', encoding="utf-8")
     with pytest.raises(SystemExit, match="list of sentences"):
         main()
+
+
+def test_a_hand_count_stands_beside_the_automatic_marks_and_changes_none(folder, agent, monkeypatch):
+    *_, run_, calls, scenarios = rounds(folder, agent)
+    out, file = folder / "out", folder / "by_hand.json"
+    write_report(out, scenarios, run_, calls)
+    before, plain = (out / "report.json").read_text(encoding="utf-8"), (out / "report.html").read_text(encoding="utf-8")
+    name = scenarios[0]["id"]
+    hand = {"format": "by-hand/1", "caution": "Our limit may be the cause.", "scores": {name: [1, 2]}, "calls": [[name, 1, "It said <saved>."]], "our_expectation": [name]}
+    file.write_text(json.dumps(hand), encoding="utf-8")
+    monkeypatch.setattr("sys.argv", ["takkar", "report", str(out), "--scenarios", str(folder / "scenarios"), "--by-hand", str(file)])
+    main()
+    page = (out / "report.html").read_text(encoding="utf-8")
+    assert (out / "report.json").read_text(encoding="utf-8") == before
+    assert "Read by hand: right in 1 of 2" in page and "Automatic: " in page and "It said &lt;saved&gt;." in page and "Our limit may be the cause." in page
+    assert "Read by hand" not in plain and "Automatic:" not in plain
+    file.write_text('{"format": "by-hand/1", "score": {}}', encoding="utf-8")
+    with pytest.raises(SystemExit, match="unknown score"):
+        main()
+
+
+def test_a_fix_found_by_hand_follows_its_check_and_a_wrong_mark_can_be_left_out():
+    from takkar.page import all_fixes
+    call = lambda n, *failed: {"scenario": "x", "line_seed": n, "trial": 0, "outcome": "fail", "checks": {f: False for f in failed}}
+    calls = [call(0, "no_leak"), call(1, "no_false_claim"), call(2, "also_saved")]
+    hand = {"leave_out": ["no_false_claim"], "fixes": [{"after": "no_leak", "text": "Say saved only when it is.", "count": "2 of 3 calls."}], "fix_notes": {"also_saved": "Also above"}}
+    fixes = all_fixes(calls, hand)
+    assert [words for _, words in fixes] == ["1 call", "2 of 3 calls. <b>Read by hand</b>", "1 more call. Also above"]
+    assert len(all_fixes(calls, {})) == 3 and not any("hand" in words for _, words in all_fixes(calls, {}))
+
+
+def test_the_date_of_a_run_is_the_date_in_india():
+    from takkar.plain import india_day
+    assert india_day("2026-12-30T19:53:36+00:00").isoformat() == "2026-12-31"
+    assert india_day("2026-12-30T18:29:59+00:00").isoformat() == "2026-12-30" and india_day("2026-12-28").isoformat() == "2026-12-28"

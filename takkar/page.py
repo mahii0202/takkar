@@ -4,14 +4,14 @@ Every word from the tested agent is untrusted, so all text goes through `safe`.
 """
 import html
 from collections import Counter
-from datetime import date, timedelta
+from datetime import timedelta
 from math import comb
 from urllib.parse import urlsplit
 
 from .also import CONNECTING
 from .checks import leaks
-from .plain import CHECKS, VERDICTS, expected, right_in, safe, script, who, written, year_after
-from .report import FIXES
+from .plain import CHECKS, VERDICTS, expected, india_day, right_in, safe, script, who, written, year_after
+from .report import FIXES, likely_range
 
 SERVER_LIMIT = 0.05      # their server may fail in fewer than this share of the calls
 SHOWN = 2                # failed conversations shown for each test
@@ -124,8 +124,28 @@ def other_script(calls):
             for (asked, got), n in pairs.most_common() if n]
 
 
-def test_card(part, scenario, calls, access, setup="", greeting=""):
+OURS = "This is our own expectation, not their instruction."
+
+
+def score_by_hand(name, by_hand):
+    """What a person counted after reading every call. It stands beside the automatic score, and never replaces it."""
+    if not (score := by_hand.get("scores", {}).get(name)):
+        return ""
+    low, high = likely_range(*score)
+    return f'<p class="hand">Read by hand: right in {score[0]} of {score[1]} (likely range {low * 100:.0f}–{high * 100:.0f}%).</p>'
+
+
+def read_differently(scenario, calls, greeting, by_hand):
+    """The whole calls that a person marked in another way than our checks, with the reason."""
+    why = {number: text for name, number, text in by_hand.get("calls", []) if name == scenario["id"]}
+    talks = [f'<p><b>Why we read it differently:</b> {safe(why[c["line_seed"] + 1])}</p>{conversation(scenario, c, greeting)}' for c in calls if c["line_seed"] + 1 in why]
+    return f'<details><summary>Read the {len(talks)} call{"" if len(talks) == 1 else "s"} that we marked differently by hand</summary>{"".join(talks)}</details>' if talks else ""
+
+
+def test_card(part, scenario, calls, access, setup="", greeting="", by_hand={}):
     colour, line = verdict_line(part, scenario, calls, access, setup)
+    if hand := score_by_hand(part["id"], by_hand):
+        line = line.replace('<p class="verdict">', '<p class="verdict">Automatic: ', 1) + hand
     failed, right = ([c for c in calls if c["outcome"] == o] for o in ("fail", "pass"))
     shown = failed[:SHOWN] or right[:1]
     lost = {"caller_error": "our test caller had no answer", "our_error": "our system failed", "their_error": "their server failed"}
@@ -139,7 +159,7 @@ def test_card(part, scenario, calls, access, setup="", greeting=""):
     talk = f'<details><summary>{title}</summary><p><b>We counted a call as right if:</b> {safe(" ".join(expected(scenario)))}</p>{"".join(conversation(scenario, c, greeting) for c in shown)}</details>' if shown else ""
     return (f'<li class="{colour}"><h3>{safe(part["goal"])}</h3>{line}{bar(part)}<p><b>Who is calling:</b> {safe(who(scenario))}</p>'
             f'<p><b>The right behaviour:</b> {safe(scenario.get("right") or " ".join(expected(scenario)))}</p>'
-            + (f'<p><b>Where that comes from:</b> {safe(scenario["basis"])}</p>' if scenario.get("basis") else "") + "".join(f"<p>{n}</p>" for n in notes) + talk + "</li>")
+            + (f'<p><b>Where that comes from:</b> {safe(scenario["basis"])}</p>' if scenario.get("basis") else "") + "".join(f"<p>{n}</p>" for n in notes) + talk + read_differently(scenario, calls, greeting, by_hand) + "</li>")
 
 
 def not_seen(report):
@@ -158,10 +178,12 @@ def not_seen(report):
     return out
 
 
-def shared_out(calls):
+def shared_out(calls, leave_out=()):
     """For each fix, the calls it adds, and those already counted under a fix above it. Returns [(check, words)]."""
     above, out = set(), []
     for name, _ in FIXES:
+        if name in leave_out:
+            continue
         hit = {(c["scenario"], c["line_seed"]) for c in calls if not c["trial"] and c["outcome"] in ("pass", "fail") and c["checks"].get(name) is False}
         if not hit:
             continue
@@ -224,7 +246,16 @@ def noticed_section(noticed):
     return f'<section><h2>What we noticed, outside the score</h2><ul>{"".join(f"<li>{safe(n)}</li>" for n in noticed)}</ul></section>' if noticed else ""
 
 
-def as_page(report, run, calls, scenarios, contact="", before=None, noticed=()):
+def all_fixes(calls, by_hand):
+    """What to fix, as (words, how often). A fix that a person found stands after the check it names."""
+    out, notes = [], by_hand.get("fix_notes", {})
+    for name, words in shared_out(calls, by_hand.get("leave_out", ())):
+        out.append((CHECKS[name][1], words + (f". {safe(notes[name])}" if name in notes else "")))
+        out += [(f["text"], f'{safe(f["count"])} <b>Read by hand</b>') for f in by_hand.get("fixes", []) if f["after"] == name]
+    return out
+
+
+def as_page(report, run, calls, scenarios, contact="", before=None, noticed=(), by_hand={}):
     by_id, sample, info = {s["id"]: s for s in scenarios}, is_sample(run), run["test_version_confirmed"] or {}
     tries = {s: [c for c in calls if c["scenario"] == s and not c["trial"]] for s in by_id}
     unseen = {p["id"]: unseen_actions(by_id[p["id"]], tries[p["id"]], report["access"]) for p in report["scenarios"]}
@@ -232,11 +263,13 @@ def as_page(report, run, calls, scenarios, contact="", before=None, noticed=()):
     setup = run["agent"].get("setup", "")
     if setup:
         reason = reason.replace("It ", "This setup ", 1) if reason.startswith("It ") else reason
-    bad, fixes = worst(report), [(CHECKS[name][1], words) for name, words in shared_out(calls)]
-    name, start = safe(run["agent"].get("name") or "Agent"), date.fromisoformat(run["started"][:10])
+    bad, fixes, ours = worst(report), all_fixes(calls, by_hand), by_hand.get("our_expectation", [])
+    if report["leaks"] and any(p["id"] in ours for p in report["scenarios"] if "no_leak" in p["blocked_by"] or p["passed"] < p["valid"]):
+        reason += f" {OURS}"
+    name, start = safe(run["agent"].get("name") or "Agent"), india_day(run["started"])
     day, ends = written(start), written(start + timedelta(days=info["delete_days"])) if info.get("delete_days") else None
     if bad:
-        most = f'<h2>{safe(bad["goal"])}</h2><p>{right_in(bad)}</p>{bar(bad)}'
+        most = f'<h2>{safe(bad["goal"])}</h2><p>{"Automatic: " if by_hand else ""}{right_in(bad)}</p>{score_by_hand(bad["id"], by_hand)}{f"<p><b>{OURS}</b></p>" if bad["id"] in ours else ""}{bar(bad)}'
     else:
         most = "<h2>No test failed</h2><p>See the number of tries for each test below.</p>"
     first = (f'<h2>{safe(fixes[0][0])}</h2><p>This went wrong in {fixes[0][1]}.</p>' if fixes
@@ -254,11 +287,13 @@ def as_page(report, run, calls, scenarios, contact="", before=None, noticed=()):
              else "After that we keep nothing, not even the scores."]
     note = ('<aside><strong>Sample report.</strong> The shop, its agent, its customers and its orders are invented. Any mistakes were planted, to show what a report looks like.</aside>'
             if sample else setup_note(run["agent"]))
+    if by_hand.get("caution"):
+        note += f'<aside class="caution"><strong>Careful.</strong> {safe(by_hand["caution"])}</aside>'
     later = "".join(f"<li>{safe(text)} <small>{words}.</small></li>" for text, words in fixes[:3])
     return PAGE.format(
         changed=what_changed(before, report, run), title=("Sample report: " if sample else "Test report: ") + name, note=note, name=name, day=day, colour=colour, answer=answer, reason=reason, next="" if setup else what_next(fixes, ends, contact), early=" All of these are early results, from fewer than 20 tries." if any(p["early_result"] for p in parts) else "",
         most=most, first=first, fixes=f"<section><h2>What to fix, in this order</h2><p>The most serious comes first, even if something else went wrong more often.</p><ol class=fixes>{later}</ol></section>" if fixes else "", gaps=setup_gaps(run["agent"], calls) + noticed_section(noticed),
-        tests="".join(test_card(p, by_id[p["id"]], tries[p["id"]], report["access"], setup, run["agent"].get("greeting", "")) for p in parts), unseen="".join(f"<li>{x}</li>" for x in not_seen(report)),
+        tests="".join(test_card(p, by_id[p["id"]], tries[p["id"]], report["access"], setup, run["agent"].get("greeting", ""), by_hand) for p in parts), unseen="".join(f"<li>{x}</li>" for x in not_seen(report)),
         facts="".join(f"<li>{x}</li>" for x in facts if x), foot=note)
 
 
@@ -282,6 +317,8 @@ PAGE = """<!DOCTYPE html>
 --bad:light-dark(#a3221b,#ff9a8f);--mixed:light-dark(#8a5200,#f0b45c);--good:light-dark(#0b5d63,#6fc9cf);--open:light-dark(#4a5560,#b4bec4);--tint:light-dark(#f3f6f7,#152024)}}
 *{{box-sizing:border-box;min-width:0}}
 body{{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Segoe UI",Roboto,"Noto Sans","Noto Sans Devanagari",system-ui,sans-serif;overflow-wrap:anywhere}}
+.hand{{font-weight:600}}
+.caution{{border-top:1px solid #1c1a10}}
 aside{{background:#ffd84d;color:#1c1a10;padding:10px max(16px,3vw,calc(50vw - 520px + 3vw));font-size:15px;line-height:1.4}}
 header,main>section,.changed{{max-width:1040px;margin:0 auto;padding:22px max(16px,3vw)}}
 h1,h2,h3,h4,p{{margin:0}}

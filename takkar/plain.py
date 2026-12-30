@@ -3,6 +3,7 @@ import html
 import re
 import unicodedata
 from collections import Counter
+from datetime import datetime, timedelta, timezone
 
 VERDICTS = {      # our verdict: (what the reader sees, colour)
     "can handle": ("Handles it", "good"), "unreliable": ("Sometimes fails", "mixed"), "cannot handle": ("Fails", "bad"),
@@ -86,6 +87,15 @@ def script(text):
     names = Counter(unicodedata.name(c, "?").split()[0] for c in text if c.isalpha())
     top = names.most_common(1)[0][0] if names else None
     return {"LATIN": "English letters", "DEVANAGARI": "Hindi script"}.get(top, top and f"{top.title()} script")
+
+
+INDIA = timezone(timedelta(hours=5, minutes=30))
+
+
+def india_day(moment):
+    """The date in India of a saved time. A run that starts at 01:23 in Mumbai is saved as 19:53 of the day before, in UTC."""
+    moment = datetime.fromisoformat(moment)
+    return (moment.astimezone(INDIA) if moment.tzinfo else moment).date()
 
 
 def year_after(day):
