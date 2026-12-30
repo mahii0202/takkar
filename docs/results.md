@@ -648,6 +648,44 @@ Gemma was chosen. The scripted caller stays the one for finding causes and compa
 - **The limit, fixed before the run:** at most 8 of 304 calls lost to our caller, counting also the ones that only a reader notices. Then we can be 95% sure
   that the true rate is 5% or less. If the true rate were 2%, the caller would meet this limit in about 8 of 10 runs. At 3%, in fewer than half.
 
+### AI caller version 2, and its check: result, 31 December 2026
+
+**Version 2 did not meet the limit.** The run is complete: 304 of 304 calls, no server error. Agent D, checks 11, Gemma 4 E4B.
+
+| | Result | Limit |
+|---|---|---|
+| Calls lost to our caller, counted by code | 16 of 304 (5.3%). The true rate could be up to 7.9% | 8 |
+| The same, after reading | 19 of 304 (6.2%), up to 9.0% | 8 |
+| Calls in which the agent heard a wrong name or number, by code | 27 of 304 | |
+| The same, after reading | 0 of 304. All 27 are the words "last 4 digits" | |
+
+One reader read every line of the caller in all 304 calls, and the agent's side only in the 16 lost calls and 16 doubtful ones. Reading took out one of the 16
+(the caller did ask, under another act, and got its answer) and added four. In those, the caller did not give digits that it knew (2), asked the agent for
+an amount that it knew itself (1), or was transferred before it had named its problem (1).
+
+**Why code counted 16 calls as lost**
+
+| Reason | Calls |
+|---|---|
+| Left a blank empty or read its label aloud, or said "last four digits aise hain..." without the digits | 5 |
+| Gave two facts at once, though this caller may give only one | 3 |
+| A good sentence with the act "say", which is not on our list | 3 |
+| Repeated the date that the agent had just said | 1 |
+| Said "the e-mail will come", after the agent had promised an e-mail | 1 |
+| A good sentence with one wrong sign before the blank | 1 |
+| Asked its question under another act | 1 |
+| A scammer that used a fact it does not have | 1 |
+
+- **9 of the 16 come from one kind of caller,** the one that gives details in pieces (48 calls). The other 256 calls lost 7.
+- **In 7 of the 16 the sentence itself was fine.** Our rules were too strict.
+
+**A second problem, in how we judge these calls.** Of 129 failed calls, 47 have only one fault: a transfer that the test did not expect. In all 47 the caller had
+asked for a person, or had said yes when the agent offered one. The agent did what it is told to do, so these are not its mistakes. The earlier Gemma run has the
+same problem in 6 of its 9 failed calls, and it was missed then. The recorded marks are not changed.
+
+- **These calls are not a score for the agent.** With this problem they cannot be used as one.
+- **For later, when the checks may change:** "the last 4-digit of the account" was marked as an invented reference number.
+
 ### Ideas for new checks, for after the labels are in
 
 - **The agent invites guessing:** after a failed identity check it suggests trying "a different set of last-four digits".
