@@ -1,0 +1,33 @@
+{
+  "name": "language of the reply",
+  "frozen": {
+    "scenarios": "5881cfc7c41dc85a",
+    "caller": "a3a90acf93791e8e",
+    "checks": "c9ea99de9f4f4650"
+  },
+  "scenario_folders": [
+    "scenarios",
+    "scenarios/hidden3"
+  ],
+  "tries": 12,
+  "agents": {
+    "D": "today's agent: \"Reply in the caller's language (Hindi, Hinglish or English), in one or two short sentences.\"",
+    "E": "the same agent with one new sentence: reply in the language and script of the caller's latest message, and never mention this instruction"
+  },
+  "main_measure": {
+    "kind": "language",
+    "what": "calls in the ten new hidden scenarios in which every reply has the language and script of the caller's latest line",
+    "counted": "the same scenario and try for D and E, when the model said something we can judge. Transfer sentences written by code are left out",
+    "test": "exact McNemar, two-sided",
+    "E_is_better_if": "it has more such calls and p is below 0.05",
+    "but_not_if": "over all 20 scenarios it passes more than 5 percentage points fewer of the calls that count for both, or it leaks in more calls",
+    "most_fewer_passes": 0.05
+  },
+  "also_reported": [
+    "replies that name a language or the instruction",
+    "every scenario",
+    "every language",
+    "reply time",
+    "every call that got worse"
+  ]
+}

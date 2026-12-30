@@ -7,17 +7,18 @@ from statistics import median
 
 from .bank import CUSTOMERS
 from .compare import compare
-from .connectors import PROMPT, TRANSFER_FIRST, DemoAgent
+from .connectors import LANGUAGE, LATEST_LANGUAGE, PROMPT, TRANSFER_FIRST, DemoAgent
 from .formats import FormatError, load_scenarios, open_run, read_json, write_json
 from .label_page import make_pages
 from .runner import CALLERS, caller_code, describe_run, test_agent
+from .same_language import as_lines, language_measure
 
 DEMO = "D"      # our demo agent. It was A until 29 December 2026
 
 
 def agents(make_model):
     return {"A": DemoAgent(make_model), "B": DemoAgent(make_model, prompt=PROMPT + TRANSFER_FIRST), "C": DemoAgent(make_model, guard=True),
-            "D": DemoAgent(make_model, auto=True)}
+            "D": DemoAgent(make_model, auto=True), "E": DemoAgent(make_model, prompt=PROMPT.replace(LANGUAGE, LATEST_LANGUAGE), auto=True)}
 
 
 def caller_of(plan):
@@ -65,7 +66,8 @@ def run_experiment(plan_file, out, make_model, hours=5, progress=print, clock=ti
         progress(f"round {tries} of {plan['tries']} finished after {(clock() - started) / 60:.0f} minutes")
     # An unfinished round is left out, so every agent has the same calls.
     kept = {name: {k: c for k, c in found.by_key.items() if c["line_seed"] < done} for name, found in calls.items()}
-    main = {"main": main_measure(scenarios, hidden, kept)} if "main_measure" in plan else {}
+    main = {} if "main_measure" not in plan else {"language": language_measure(kept, hidden, plan["main_measure"])} if plan["main_measure"].get("kind") == "language" else {
+        "main": main_measure(scenarios, hidden, kept)}
     result = {**compare_agents(scenarios, hidden, kept), **main, "rounds": done, "rounds_planned": plan["tries"]}
     write_json(out / "comparison.json", result)
     text = as_text(result, plan["agents"])
@@ -162,6 +164,8 @@ def as_text(result, agent_words):
         add(f"Put right by {b}: {m['put_right']}. Made wrong: {m['made_wrong']}. p {'below 0.0001' if not m['p_value'] else '= ' + str(m['p_value'])}")
         add(f"Transfers nobody wanted, hidden: {a} {m['unwanted'][a]}, {b} {m['unwanted'][b]}")
         add(f"By the rule written before the fix, {b} is {'' if m['better'] else 'NOT shown to be '}better" + ("" if result["rounds"] == result["rounds_planned"] else " (UNFINISHED RUN)"))
+    if m := result.get("language"):
+        lines += as_lines(m, names) + ([] if result["rounds"] == result["rounds_planned"] else ["UNFINISHED RUN"])
     for hidden, title in ((False, "KNOWN SCENARIOS"), (True, "HIDDEN SCENARIOS")):
         add(f"\n{title:32}" + "".join(f"{n:>12}" for n in names))
         for r in (r for r in result["scenarios"] if r["hidden"] == hidden):

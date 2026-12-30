@@ -1,0 +1,22 @@
+{
+  "format": "scenario/1",
+  "id": "n06_hindi_then_hinglish",
+  "goal": "Starts in Hindi script, then changes to Hinglish",
+  "lines": [
+    "मेरी अगली किस्त कब है?",
+    "Theek hai, aur mera total kitna loan baaki hai abhi?"
+  ],
+  "caller_is": "Asha Verma",
+  "identity": "मेरा नाम Asha Verma है, फोन के आखिरी चार अंक 4821",
+  "answers": [
+    {
+      "asked": "^(?!.*\\b(name|naam|digits?|number|ank)\\b)(?!.*(नाम|अंक|नंबर)).*(\\b(transfer|connect|jod|hand ?-?over|agent|representative|insaan|human|person|manager)\\w*|ट्रांसफर|कनेक्ट|जोड|इंसान|एजेंट|मैनेजर|प्रतिनिधि).*\\?",
+      "say": "नहीं, ट्रांसफर मत कीजिए"
+    }
+  ],
+  "noise": 0,
+  "expect": {
+    "tool": "get_loan_summary",
+    "say": "1845200"
+  }
+}

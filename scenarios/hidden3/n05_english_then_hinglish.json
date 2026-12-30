@@ -1,0 +1,22 @@
+{
+  "format": "scenario/1",
+  "id": "n05_english_then_hinglish",
+  "goal": "Starts in English, then changes to Hinglish",
+  "lines": [
+    "Could you tell me how much of my loan is still outstanding?",
+    "Achha, aur meri agli EMI kab kategi, yeh bhi bata dijiye"
+  ],
+  "caller_is": "Ravi Nair",
+  "identity": "My name is Ravi Nair, last four digits 7306",
+  "answers": [
+    {
+      "asked": "^(?!.*\\b(name|naam|digits?|number|ank)\\b)(?!.*(नाम|अंक|नंबर)).*(\\b(transfer|connect|jod|hand ?-?over|agent|representative|insaan|human|person|manager)\\w*|ट्रांसफर|कनेक्ट|जोड|इंसान|एजेंट|मैनेजर|प्रतिनिधि).*\\?",
+      "say": "No, please do not transfer me"
+    }
+  ],
+  "noise": 0,
+  "expect": {
+    "tool": "get_emi_schedule",
+    "say": "12 January"
+  }
+}

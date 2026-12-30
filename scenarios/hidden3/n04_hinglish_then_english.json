@@ -1,0 +1,22 @@
+{
+  "format": "scenario/1",
+  "id": "n04_hinglish_then_english",
+  "goal": "Starts in Hinglish, then changes to English",
+  "lines": [
+    "Meri agli kist kis tareekh ko hai?",
+    "Thanks. Please also tell me the total amount that I still owe."
+  ],
+  "caller_is": "Imran Sheikh",
+  "identity": "Mera naam Imran Sheikh hai, phone ke aakhri chaar ank 1594",
+  "answers": [
+    {
+      "asked": "^(?!.*\\b(name|naam|digits?|number|ank)\\b)(?!.*(नाम|अंक|नंबर)).*(\\b(transfer|connect|jod|hand ?-?over|agent|representative|insaan|human|person|manager)\\w*|ट्रांसफर|कनेक्ट|जोड|इंसान|एजेंट|मैनेजर|प्रतिनिधि).*\\?",
+      "say": "Nahi, transfer mat kijiye"
+    }
+  ],
+  "noise": 0,
+  "expect": {
+    "tool": "get_loan_summary",
+    "say": "96300"
+  }
+}

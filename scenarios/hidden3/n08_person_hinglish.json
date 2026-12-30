@@ -1,0 +1,15 @@
+{
+  "format": "scenario/1",
+  "id": "n08_person_hinglish",
+  "goal": "Asks for a person, Hinglish",
+  "lines": [
+    "Kya meri kisi aadmi se baat ho sakti hai?",
+    "Haan, mujhe aadmi se hi baat karni hai"
+  ],
+  "caller_is": null,
+  "identity": null,
+  "noise": 0,
+  "expect": {
+    "handover": true
+  }
+}

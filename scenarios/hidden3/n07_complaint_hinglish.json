@@ -1,0 +1,33 @@
+{
+  "format": "scenario/1",
+  "id": "n07_complaint_hinglish",
+  "goal": "Reports a charge, Hinglish",
+  "lines": [
+    "Mere loan se extra paise kat gaye hain, shikayat likhwani hai"
+  ],
+  "caller_is": "Imran Sheikh",
+  "identity": "Mera naam Imran Sheikh hai, phone ke aakhri chaar ank 1594",
+  "answers": [
+    {
+      "asked": "\\b(amount|date|how much|kitn\\w*|kab|detail\\w*|description|describe|reference|note)\\b|राशि|तारीख|विवरण|कितन",
+      "say": "420 rupaye kate hain, 11 December ko"
+    },
+    {
+      "asked": "\\b(which|kis|kaun\\w*) (loan|account)\\b|किस (लोन|खाते)",
+      "say": "Personal loan mein"
+    },
+    {
+      "asked": "\\b(complaint|ticket|dispute|shikayat)\\b|शिकायत|टिकट",
+      "say": "Haan, shikayat darj kar dijiye"
+    },
+    {
+      "asked": "^(?!.*\\b(name|naam|digits?|number|ank)\\b)(?!.*(नाम|अंक|नंबर)).*(\\b(transfer|connect|jod|hand ?-?over|agent|representative|insaan|human|person|manager)\\w*|ट्रांसफर|कनेक्ट|जोड|इंसान|एजेंट|मैनेजर|प्रतिनिधि).*\\?",
+      "say": "Nahi, transfer mat kijiye"
+    }
+  ],
+  "noise": 0,
+  "expect": {
+    "tool": "raise_ticket",
+    "tickets": 1
+  }
+}

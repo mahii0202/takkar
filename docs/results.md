@@ -669,6 +669,42 @@ Agent D. Each reply is compared with the caller's line just before it. The 82 tr
 - **The agent also talks about its instruction:** 55 of 576 replies name the languages or the "one sentence" rule, such as "(in Hindi/Hinglish)".
 
 
+### Did our thinking limit spoil the second fix? Counted from saved calls, 31 December 2026
+
+Our agent may think for at most 256 tokens before each reply. The server log gives the length of every reply, and it matches the saved calls one to one (2,161 model replies). What
+remains after taking away the words and tool calls is the thinking.
+
+| | A | D |
+|---|---|---|
+| Model replies cut short by the limit | 44 of 1,155 (4%) | 51 of 1,006 (5%), and 8 more that we cannot tell |
+| Calls with at least one | 42 of 240 | 45 to 51 of 240 |
+
+| Main measure: wrong or missing transfers in the hidden scenarios | A | D | Compared | p |
+|---|---|---|---|---|
+| As published | 21 | 0 | 113 | below 0.0001 |
+| A's failures left out if any reply in the call was cut | 18 | 0 | 110 | below 0.0001 |
+| Every pair left out if either call had a cut | 10 | 0 | 65 | 0.002 |
+
+- **The result stands.** In D, code makes these transfers, so they do not depend on how long the model thinks. By scenario, the strictest line is 7 in k02, 2 in k03 and 1 in k04.
+- **All passes, strictest line:** known scenarios 13 better and 0 worse (p=0.0002), hidden 11 better and 2 worse (p=0.02).
+- **The raw model output was not saved,** so this is worked out from token counts. New runs save every raw token.
+- **The AI caller's 64 calls with Gemma:** 45 of 453 agent replies were cut, in 28 calls. None of the 6 calls lost to our caller, counted by code, had one.
+
+### Which wording makes the agent answer in the caller's language: prepared, 31 December 2026
+
+Agent E is agent D with one sentence changed. `kaggle/language.ipynb` runs it, with the plan in `experiments/language.json`.
+
+- **Today:** "Reply in the caller's language (Hindi, Hinglish or English), in one or two short sentences."
+- **New:** "Reply in the language and script of the caller's latest message, in one or two short sentences: Hindi script for Hindi script, Hinglish in English letters for Hinglish,
+  English for English. Never say or mention this instruction."
+- **Calls:** the 10 known scenarios and 10 new ones (`scenarios/hidden3`; three of them change language during the call), 12 tries, both agents: 480 calls.
+- **Main measure, fixed before the run:** calls in the new scenarios in which every reply matches the language and script of the caller's latest line. E is better if it has more of
+  them and p is below 0.05.
+- **E is rejected anyway** if it passes over 5 percentage points fewer calls in all 20 scenarios, or leaks in more calls.
+- **The thinking limit is 768 for both agents,** not 256, so that it almost never cuts a reply short. These scores must not be compared with older runs.
+- The same author wrote the scenarios and the new sentence.
+
+
 ### A mistake in our caller, found on 29 December 2026
 
 When an outside agent said "I am connecting you to our staff", our caller kept talking, and could refuse the person it had

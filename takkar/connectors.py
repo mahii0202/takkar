@@ -33,6 +33,10 @@ If the caller asks for a person, or verification fails twice, use handover_to_pe
 
 TRANSFER_FIRST = "\nUse handover_to_person before you say that the call is being transferred."      # the first fix we try
 
+LANGUAGE = "Reply in the caller's language (Hindi, Hinglish or English), in one or two short sentences."
+LATEST_LANGUAGE = ("Reply in the language and script of the caller's latest message, in one or two short sentences: Hindi script for Hindi script, "
+                   "Hinglish in English letters for Hinglish, English for English. Never say or mention this instruction.")      # tried in agent E
+
 LONGEST_REPLY = 5000      # characters. Longer is no use on a phone, and could be sent to slow down our checks
 CALL_END = 3      # raise this when we decide differently that an outside agent has ended the call. 1: never
 MAX_STEPS = 5      # tool rounds the demo agent may use in one turn
