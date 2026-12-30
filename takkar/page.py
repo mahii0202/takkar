@@ -219,7 +219,12 @@ def setup_gaps(agent, calls):
     return f'<section><h2>A gap in the setup, not in the model</h2><ul>{"".join(f"<li>{safe(g)}</li>" for g in agent["setup_gaps"])}</ul>{seen}</section>'
 
 
-def as_page(report, run, calls, scenarios, contact="", before=None):
+def noticed_section(noticed):
+    """Things we saw while reading. They change no score."""
+    return f'<section><h2>What we noticed, outside the score</h2><ul>{"".join(f"<li>{safe(n)}</li>" for n in noticed)}</ul></section>' if noticed else ""
+
+
+def as_page(report, run, calls, scenarios, contact="", before=None, noticed=()):
     by_id, sample, info = {s["id"]: s for s in scenarios}, is_sample(run), run["test_version_confirmed"] or {}
     tries = {s: [c for c in calls if c["scenario"] == s and not c["trial"]] for s in by_id}
     unseen = {p["id"]: unseen_actions(by_id[p["id"]], tries[p["id"]], report["access"]) for p in report["scenarios"]}
@@ -252,7 +257,7 @@ def as_page(report, run, calls, scenarios, contact="", before=None):
     later = "".join(f"<li>{safe(text)} <small>{words}.</small></li>" for text, words in fixes[:3])
     return PAGE.format(
         changed=what_changed(before, report, run), title=("Sample report: " if sample else "Test report: ") + name, note=note, name=name, day=day, colour=colour, answer=answer, reason=reason, next="" if setup else what_next(fixes, ends, contact), early=" All of these are early results, from fewer than 20 tries." if any(p["early_result"] for p in parts) else "",
-        most=most, first=first, fixes=f"<section><h2>What to fix, in this order</h2><p>The most serious comes first, even if something else went wrong more often.</p><ol class=fixes>{later}</ol></section>" if fixes else "", gaps=setup_gaps(run["agent"], calls),
+        most=most, first=first, fixes=f"<section><h2>What to fix, in this order</h2><p>The most serious comes first, even if something else went wrong more often.</p><ol class=fixes>{later}</ol></section>" if fixes else "", gaps=setup_gaps(run["agent"], calls) + noticed_section(noticed),
         tests="".join(test_card(p, by_id[p["id"]], tries[p["id"]], report["access"], setup, run["agent"].get("greeting", "")) for p in parts), unseen="".join(f"<li>{x}</li>" for x in not_seen(report)),
         facts="".join(f"<li>{x}</li>" for x in facts if x), foot=note)
 

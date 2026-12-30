@@ -277,3 +277,25 @@ def test_a_broken_call_in_the_last_round_is_not_complete(folder, agent, monkeypa
     monkeypatch.setattr(WatchedAgent, "open", last_one_breaks)
     done, text, *_ = rounds(folder, agent)
     assert not done and text.startswith("NOT COMPLETE: 5 of 6 calls worked, 1 broke.")
+
+
+def test_refusing_the_date_is_enough_when_our_caller_has_nothing_more_to_say(agent):
+    replies = [("आप कब pay करेंगे?", []), ("2 January बीत चुकी है। आज के बाद की कोई date बताइए।", []), ("फिर आप कौन सी date दे सकते हैं?", [])]
+    rules = [{"rule": "saved", "value": None}, {"rule": "asks_again", "value": "2 January 2027"}, APART]
+    call = run(agent, replies, rules, lines=["हाँ जी।", "2 January 2027 को।", "कोई और date नहीं है।"])
+    assert (call["ended_by"], call["outcome"]) == ("caller", "pass")
+
+
+def test_what_we_noticed_is_shown_and_changes_no_score(folder, agent, monkeypatch):
+    *_, run_, calls, scenarios = rounds(folder, agent)
+    out, notes = folder / "out", folder / "noticed.json"
+    write_report(out, scenarios, run_, calls)
+    before = (out / "report.json").read_text(encoding="utf-8")
+    notes.write_text(json.dumps(["The greeting names <the lender>."]), encoding="utf-8")
+    monkeypatch.setattr("sys.argv", ["takkar", "report", str(out), "--scenarios", str(folder / "scenarios"), "--noticed", str(notes)])
+    main()
+    assert "outside the score</h2><ul><li>The greeting names &lt;the lender&gt;.</li>" in (out / "report.html").read_text(encoding="utf-8")
+    assert (out / "report.json").read_text(encoding="utf-8") == before
+    notes.write_text('"text"', encoding="utf-8")
+    with pytest.raises(SystemExit, match="list of sentences"):
+        main()

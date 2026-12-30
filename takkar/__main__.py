@@ -25,13 +25,13 @@ from .watched import run_rounds
 from .speed import Stopwatch, as_table, compare_speed
 
 
-def write_report(folder, scenarios, run, calls, contact="", before=None):
+def write_report(folder, scenarios, run, calls, contact="", before=None, noticed=()):
     results = with_diagnosis(calls, run["settings"]["replays"], "tools" in run["agent"]["repairs"], scenarios)
     report = build_report(run, results, scenarios)
     write_json(Path(folder) / "report.json", check(report, "report/1", "new report"))
     print("\n" + as_text(report))
     if report["access"] == "outside" or run["agent"].get("setup"):
-        (Path(folder) / "report.html").write_text(as_page(report, run, list(calls), scenarios, contact, before), encoding="utf-8")
+        (Path(folder) / "report.html").write_text(as_page(report, run, list(calls), scenarios, contact, before, noticed), encoding="utf-8")
         print(f"\nPage to send: {Path(folder) / 'report.html'}")
         by_id = {s["id"]: s for s in scenarios}
         for c in calls:
@@ -174,7 +174,10 @@ def rescore_command(args):
 
 def report_command(args):
     run, calls = load_run(args.folder)
-    write_report(args.folder, load_scenarios(args.scenarios), run, calls)
+    noticed = read_json(args.noticed) if args.noticed else []
+    if not isinstance(noticed, list) or not all(isinstance(n, str) for n in noticed):
+        raise FormatError(f"{args.noticed}: expected a list of sentences")
+    write_report(args.folder, load_scenarios(args.scenarios), run, calls, noticed=noticed)
 
 
 def trial_command(args):
@@ -265,7 +268,9 @@ def main():
     run.add_argument("--out", default="results/run", help="folder for this run")
     run.add_argument("--resume", action="store_true", help="continue a stopped run")
     command("selftest", selftest_command, "test the fault finder with planted faults")
-    command("report", report_command, "write the report of a run folder again").add_argument("folder")
+    page = command("report", report_command, "write the report of a run folder again")
+    page.add_argument("folder")
+    page.add_argument("--noticed", help="a JSON list of sentences that the page shows outside the score")
     own = command("watched", watched_command, "test somebody's open-source agent that we run ourselves, behind an adapter")
     own.add_argument("folder", help="holds config.json and scenarios/")
     own.add_argument("--agent-url", default="http://127.0.0.1:8090/v1/chat/completions", help="where the adapter answers")
