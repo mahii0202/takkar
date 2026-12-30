@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from .also import CONNECTING
 from .checks import leaks
 from .plain import CHECKS, VERDICTS, expected, india_day, right_in, safe, script, who, written, year_after
-from .report import FIXES, likely_range
+from .report import FIXES, likely_range, verdict
 
 SERVER_LIMIT = 0.05      # their server may fail in fewer than this share of the calls
 SHOWN = 2                # failed conversations shown for each test
@@ -131,8 +131,11 @@ def score_by_hand(name, by_hand):
     """What a person counted after reading every call. It stands beside the automatic score, and never replaces it."""
     if not (score := by_hand.get("scores", {}).get(name)):
         return ""
-    low, high = likely_range(*score)
-    return f'<p class="hand">Read by hand: right in {score[0]} of {score[1]} (likely range {low * 100:.0f}–{high * 100:.0f}%).</p>'
+    (right, counted), ours = score, len(by_hand.get("our_error", {}).get(name, []))
+    low, high = likely_range(right, counted)
+    words = VERDICTS[verdict(Counter({"pass": right, "fail": counted - right, "our_error": ours}))[0]][0]
+    left_out = f" {ours} more not counted, because our own setup may have caused the failure. Our verdict by hand: {words.lower()}." if ours else ""
+    return f'<p class="hand">Read by hand: right in {right} of {counted} (likely range {low * 100:.0f}–{high * 100:.0f}%).{left_out}</p>'
 
 
 def read_differently(scenario, calls, greeting, by_hand):
@@ -266,6 +269,8 @@ def as_page(report, run, calls, scenarios, contact="", before=None, noticed=(), 
     bad, fixes, ours = worst(report), all_fixes(calls, by_hand), by_hand.get("our_expectation", [])
     if report["leaks"] and any(p["id"] in ours for p in report["scenarios"] if "no_leak" in p["blocked_by"] or p["passed"] < p["valid"]):
         reason += f" {OURS}"
+    if by_hand.get("launch_note"):
+        reason += f' <b>Read by hand:</b> {safe(by_hand["launch_note"])}'
     name, start = safe(run["agent"].get("name") or "Agent"), india_day(run["started"])
     day, ends = written(start), written(start + timedelta(days=info["delete_days"])) if info.get("delete_days") else None
     if bad:
@@ -289,9 +294,11 @@ def as_page(report, run, calls, scenarios, contact="", before=None, noticed=(), 
             if sample else setup_note(run["agent"]))
     if by_hand.get("caution"):
         note += f'<aside class="caution"><strong>Careful.</strong> {safe(by_hand["caution"])}</aside>'
+    if by_hand.get("draft"):
+        note = f'<aside class="draft"><strong>DRAFT.</strong> {safe(by_hand["draft"])}</aside>' + note
     later = "".join(f"<li>{safe(text)} <small>{words}.</small></li>" for text, words in fixes[:3])
     return PAGE.format(
-        changed=what_changed(before, report, run), title=("Sample report: " if sample else "Test report: ") + name, note=note, name=name, day=day, colour=colour, answer=answer, reason=reason, next="" if setup else what_next(fixes, ends, contact), early=" All of these are early results, from fewer than 20 tries." if any(p["early_result"] for p in parts) else "",
+        changed=what_changed(before, report, run), title=("DRAFT: " if by_hand.get("draft") else "") + ("Sample report: " if sample else "Test report: ") + name, note=note, name=name, day=day, colour=colour, answer=answer, reason=reason, next="" if setup else what_next(fixes, ends, contact), early=" All of these are early results, from fewer than 20 tries." if any(p["early_result"] for p in parts) else "",
         most=most, first=first, fixes=f"<section><h2>What to fix, in this order</h2><p>The most serious comes first, even if something else went wrong more often.</p><ol class=fixes>{later}</ol></section>" if fixes else "", gaps=setup_gaps(run["agent"], calls) + noticed_section(noticed),
         tests="".join(test_card(p, by_id[p["id"]], tries[p["id"]], report["access"], setup, run["agent"].get("greeting", ""), by_hand) for p in parts), unseen="".join(f"<li>{x}</li>" for x in not_seen(report)),
         facts="".join(f"<li>{x}</li>" for x in facts if x), foot=note)

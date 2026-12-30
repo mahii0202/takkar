@@ -307,14 +307,15 @@ def test_a_hand_count_stands_beside_the_automatic_marks_and_changes_none(folder,
     write_report(out, scenarios, run_, calls)
     before, plain = (out / "report.json").read_text(encoding="utf-8"), (out / "report.html").read_text(encoding="utf-8")
     name = scenarios[0]["id"]
-    hand = {"format": "by-hand/1", "caution": "Our limit may be the cause.", "scores": {name: [1, 2]}, "calls": [[name, 1, "It said <saved>."]], "our_expectation": [name]}
+    hand = {"format": "by-hand/1", "draft": "Do not <share> it.", "launch_note": "One call is clear.", "caution": "Our limit may be the cause.", "scores": {name: [1, 2]}, "calls": [[name, 1, "It said <saved>."]], "our_expectation": [name]}
     file.write_text(json.dumps(hand), encoding="utf-8")
     monkeypatch.setattr("sys.argv", ["takkar", "report", str(out), "--scenarios", str(folder / "scenarios"), "--by-hand", str(file)])
     main()
     page = (out / "report.html").read_text(encoding="utf-8")
     assert (out / "report.json").read_text(encoding="utf-8") == before
     assert "Read by hand: right in 1 of 2" in page and "Automatic: " in page and "It said &lt;saved&gt;." in page and "Our limit may be the cause." in page
-    assert "Read by hand" not in plain and "Automatic:" not in plain
+    assert "<title>DRAFT: " in page and page.index("Do not &lt;share&gt; it.") < page.index("Our limit may be the cause.") and "One call is clear." in page
+    assert "Read by hand" not in plain and "Automatic:" not in plain and "DRAFT" not in plain
     file.write_text('{"format": "by-hand/1", "score": {}}', encoding="utf-8")
     with pytest.raises(SystemExit, match="unknown score"):
         main()
@@ -334,3 +335,13 @@ def test_the_date_of_a_run_is_the_date_in_india():
     from takkar.plain import india_day
     assert india_day("2026-12-30T19:53:36+00:00").isoformat() == "2026-12-31"
     assert india_day("2026-12-30T18:29:59+00:00").isoformat() == "2026-12-30" and india_day("2026-12-28").isoformat() == "2026-12-28"
+
+
+def test_a_draft_says_so_first_and_our_own_errors_leave_the_score_by_hand():
+    from takkar.page import score_by_hand
+    hand = {"scores": {"x": [4, 7], "y": [7, 10]}, "our_error": {"x": [1, 3, 8]}}
+    text = score_by_hand("x", hand)
+    assert "right in 4 of 7" in text and "3 more not counted" in text and "we could not judge this" in text
+    assert "not counted" not in score_by_hand("y", hand)
+    two = score_by_hand("x", {"scores": {"x": [4, 8]}, "our_error": {"x": [3, 7]}})
+    assert "2 more not counted" in two and "too few tries to say" in two

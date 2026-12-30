@@ -21,3 +21,8 @@ Their file is loaded as it is. The adapter keeps the greeting, instructions, too
 | `tries`, `about`, `confirmed` | read by `takkar watched`: tries for each test, what the report says about the setup, and who approved the tests |
 
 Then start the calls: `python -m takkar watched FOLDER --out results/NAME`. FOLDER holds `config.json` and `scenarios/`.
+
+## Keep what the model really wrote
+
+- `record.py` stands between an agent and its model. It changes nothing, and writes every request and every raw answer to a file. For a paid service it adds the key, which the agent never sees, and it stops after a set number of requests.
+- `keep_tokens.py` splits the log of a llama.cpp server that runs with `-v`: every raw token in one file, the normal log in another. The server takes thinking and tool calls apart before it answers. The tokens show them as they were written.
