@@ -6,6 +6,7 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import also
 from .ai_call import as_text as ai_as_text, run_ai_calls
 from .checks import VERSION as CHECKS_VERSION, score
 from .compare import compare
@@ -153,7 +154,7 @@ def rescore_command(args):
     write_json(Path(args.target) / "run.json", run)
     new = Calls(Path(args.target) / "calls.jsonl")
     for call in old:
-        marked = {**call, **score(by_id[call["scenario"]], call)}
+        marked = {**call, **also.mark(by_id[call["scenario"]], call, score(by_id[call["scenario"]], call))}
         new.add(marked)
         if not call["trial"] and call["outcome"] != marked["outcome"]:
             print(f"{call['outcome']} -> {marked['outcome']}  {call['scenario']} try {call['line_seed'] + 1}")

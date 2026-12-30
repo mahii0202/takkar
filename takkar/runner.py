@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import call, call_v4
+from . import also, call, call_v4
 from .bank import Bank
 from .checks import VERSION as CHECKS_VERSION, misheard, score
 from .connectors import DemoAgent
@@ -24,6 +24,9 @@ def caller_code(caller):
 def describe_run(scenarios, connector, seeds, replays, confirmed=None, parallel=1, caller=call):
     """Everything needed to tell whether two runs tested the same thing in the same way."""
     agent = {**connector.describe(), "access": connector.access, "repairs": list(connector.repairs)}
+    marking = [CHECKS_VERSION, HERE / "checks.py", HERE / "speech.py", HERE / "details.py"]
+    if any(s.get("also") for s in scenarios):      # only then, so that frozen experiments keep their fingerprint
+        marking += [also.VERSION, HERE / "also.py"]
     settings = {"seeds": seeds, "replays": replays, "parallel": parallel}
     return {
         "format": "run/1", "started": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -32,7 +35,7 @@ def describe_run(scenarios, connector, seeds, replays, confirmed=None, parallel=
         "fingerprints": {
             "agent": fingerprint(agent), "scenarios": fingerprint(scenarios), "settings": fingerprint(settings),
             "caller": caller_code(caller),
-            "checks": fingerprint(CHECKS_VERSION, HERE / "checks.py", HERE / "speech.py", HERE / "details.py")},
+            "checks": fingerprint(*marking)},
         "calls_planned": len(scenarios) * seeds, "test_version_confirmed": confirmed}
 
 
@@ -52,7 +55,7 @@ def one_call(calls, scenario, connector, line_seed, trial=0, true_text=False, re
                 "error": {"from": "our", "detail": f"{type(error).__name__}: {error}"}}
     marked = {"format": "call/1", "scenario": scenario["id"], "line_seed": line_seed, "trial": trial,
             "true_text": true_text, "repairs": list(repairs), "access": connector.access, **made}
-    marked.update(score(scenario, marked))
+    marked.update(also.mark(scenario, marked, score(scenario, marked)))
     calls.add(marked)
     return marked
 

@@ -20,7 +20,8 @@ from .bank import CUSTOMERS, Bank, tool_schemas
 from .guard import MOST_TIMES, not_done, note
 from .llm import ServerError
 from .safe_web import BlockedAddress, WebError, check_address, post
-from .sense import passed_on
+from .also import claims_transfer
+from .sense import passed_on, wants_reply
 
 PROMPT = """You are a phone assistant for a bank's loan customers.
 Reply in the caller's language (Hindi, Hinglish or English), in one or two short sentences.
@@ -221,3 +222,41 @@ class ChatSession:
 
     def close(self):
         return {}      # from outside, we cannot see what really happened
+
+
+class WatchedAgent(ChatAddress):
+    """An agent that we run ourselves, behind an adapter that also tells us which tools it used and what it saved.
+
+    The adapter adds "takkar" to each reply: {"spoken": [...], "tools": [...], "saved": [...]}.
+    """
+    access = "logs"
+
+    def __init__(self, url, about, **options):
+        """about: what exactly is tested, such as its commit and its model. Part of the fingerprint."""
+        super().__init__(url, session_field="session", allow_local=True, **options)
+        self.about = about
+
+    def describe(self):
+        return {**super().describe(), **self.about}
+
+    def open(self, call_id, trial=0, repairs=()):
+        return WatchedSession(self)
+
+
+class WatchedSession(ChatSession):
+    seen = {}
+
+    def _read(self, data):
+        self.seen = data["takkar"]
+        return super()._read(data)
+
+    def send(self, text):
+        reply = super().send(text)
+        if not reply.error:
+            reply.tools, reply.spoken = self.seen["tools"], self.seen["spoken"]
+            said = " ".join(s["text"] for s in reply.spoken)
+            reply.ended = reply.ended or (claims_transfer(said) and not wants_reply(said))      # also in mixed scripts
+        return reply
+
+    def close(self):
+        return {"tickets": 0, "handed_over": False, "saved": self.seen.get("saved", [])}
