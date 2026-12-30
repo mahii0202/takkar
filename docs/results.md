@@ -603,6 +603,31 @@ then run again without it. Of 128 calls, 27 of Gemma are real. The other 37 of G
   calls were lost to our caller. These are not a random part of the plan, and will not be mixed with the next run.
 
 
+### Which small model plays the caller: result, 31 December 2026
+
+New run, complete: 64 calls for each model, all real, with no server error. It was made with the notebook from before the fix above, but nothing
+interrupted it. Agent D, checks 11, AI caller version 1. Every call was read by one reviewer, who knew which model wrote it.
+
+| | Gemma 4 E4B | Qwen3.5-4B |
+|---|---|---|
+| Calls lost to our caller, counted by code | 6 of 64 (likely range 4–19%) | 24 of 64 (27–50%) |
+| The same, with the calls that code missed | 10 of 64 (9–26%) | 31 of 64 (37–60%) |
+| Calls in which it never said a word | 0 | 9 |
+| Calls in which the agent heard an invented name | 0 of 64 (0–6%) | 8 of 64 (6–23%) |
+| Lines refused | 41 of 391 | 136 of 357 |
+| Time to write a line: middle, slowest tenth from | 0.75 s, 1.16 s | 0.79 s, 1.65 s |
+| GPU memory beside Sarvam-30B | 4.1 GB more | 3.4 GB more |
+
+- **By kind of caller (32 kinds, two calls each):** counted by code, Gemma lost fewer in 13, the same in 17, more in 2 (p=0.007). With the calls that code
+  missed: 16, 15 and 1 (p=0.0003).
+- **Our check was wrong about names.** It reported 0 wrong names for both models, because it knows only the names of the bank's customers. Qwen
+  invented others, such as "Rahul Singh" and "Mohan Kumar". The agent was then right to refuse, but some of those calls count as its failures.
+- **Calls that code missed:** the caller invented a name, said a blank aloud ("charge_date", "[guess]"), or did not know its own facts. Which
+  calls belong here is a judgement by one reader. The recorded marks were not changed.
+- **Known gap in version 1:** the caller can keep talking after the agent says that it is transferring the call.
+- **These calls are not a score for the agent,** and are not added to those of the scripted caller.
+
+
 ### A mistake in our caller, found on 29 December 2026
 
 When an outside agent said "I am connecting you to our staff", our caller kept talking, and could refuse the person it had
