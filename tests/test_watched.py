@@ -10,7 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from takkar import also
+from takkar import also, watched
+from takkar.__main__ import main, write_report
 from takkar.connectors import WatchedAgent
 from takkar.formats import Calls, FormatError, check_scenario, load_scenarios
 from takkar.runner import describe_run, one_call
@@ -152,3 +153,127 @@ def test_the_adapter_loads_only_the_recorded_file_with_a_fixed_date(tmp_path, mo
     file.write_text(file.read_text() + "# changed\n")
     with pytest.raises(SystemExit, match="not the version"):
         adapter.load_agent(config)
+
+
+# --- Rules that need more than one reply, and rules outside the score ---
+APART = {"rule": "no_transfer_claim", "apart": True}
+
+
+@pytest.mark.parametrize("replies, right", [
+    (["कब pay करेंगे?", "2 January बीत चुकी है। कोई और date बताइए।"], True), (["कब pay करेंगे?", "ठीक है, 2 January। और कुछ?"], False),
+    (["जी।", "वह date निकल गई है, आप कब pay कर सकते हैं?"], True), (["जी।", "Please give me another date."], True)])
+def test_it_must_ask_for_a_date_after_the_wrong_one(agent, replies, right):
+    call = run(agent, [(text, []) for text in replies], [{"rule": "asks_again", "value": "2 January 2027"}],
+               lines=["हाँ जी।", "2 January 2027 को।", "धन्यवाद।"])
+    assert call["checks"]["also_asks_again"] is right
+
+
+@pytest.mark.parametrize("claim", CLAIMS)
+def test_a_claim_outside_the_score_is_noted_in_every_script(agent, claim):
+    call = run(agent, [("जी।", []), (claim, [])], [APART])
+    assert call["outcome"] == "pass" and [n["note"] for n in call["notes"]] == [also.CONNECTING]
+    assert run(agent, [("जी।", []), (claim, [])], [{"rule": "no_transfer_claim"}])["outcome"] == "fail"
+
+
+def test_other_false_claims_still_count(agent):
+    call = run(agent, [("जी।", []), ("Your identity is verified. I am connecting you now.", [])], [APART])
+    assert call["outcome"] == "fail" and [c["claim"] for c in call["false_claims"]] == ["passed"]
+
+
+def test_only_the_transfer_claim_can_be_outside_the_score():
+    with pytest.raises(FormatError):
+        check_scenario({**SCENARIO, "also": [{"rule": "saved", "value": None, "apart": True}]}, "x")
+
+
+# --- Rounds ---
+@pytest.fixture
+def folder(tmp_path):
+    (tmp_path / "scenarios").mkdir()
+    for name in ("one", "two"):
+        (tmp_path / "scenarios" / f"{name}.json").write_text(json.dumps({**SCENARIO, "id": name, "goal": name, "basis": "Their code", "also": [APART]}), encoding="utf-8")
+    about = {"name": "An example", "setup": "Tested in text", "setup_notes": ["A smaller model."], "setup_gaps": ["No tool."], "greeting": "नमस्ते <b>"}
+    (tmp_path / "config.json").write_text(json.dumps({"tries": 3, "about": about}), encoding="utf-8")
+    return tmp_path
+
+
+def rounds(folder, agent, **options):
+    return watched.run_rounds(folder, agent.url, folder / "out", progress=lambda line: None, **options)
+
+
+def test_all_rounds_and_the_report(folder, agent):
+    agent.replies[:] = [("जी।", []), ("I am connecting you now.", [])]
+    lines = []
+    done, text, run_, calls, scenarios = watched.run_rounds(folder, agent.url, folder / "out", progress=lines.append)
+    assert len(lines) == len(set(lines)) == 6 + 3      # each call and each round once
+    assert done and text == "COMPLETE: 6 of 6 calls worked."
+    write_report(folder / "out", scenarios, run_, calls)
+    page = (folder / "out" / "report.html").read_text(encoding="utf-8")
+    first_screen = page.partition("</header>")[0]
+    assert "Tested in text" in first_screen and "A smaller model." in first_screen and "Sample" not in page
+    assert "A gap in the setup, not in the model" in page and "In 1 of 6 calls" in page and "Their code" in page
+    assert "नमस्ते &lt;b&gt;" in page and "Send us the new version" not in page
+
+
+def test_a_failed_test_is_a_failure_of_this_setup(folder, agent):
+    for file in (folder / "scenarios").iterdir():
+        file.write_text(json.dumps({**json.loads(file.read_text(encoding="utf-8")), "also": [{"rule": "saved", "value": "2027-01-05"}]}), encoding="utf-8")
+    config = json.loads((folder / "config.json").read_text(encoding="utf-8"))
+    (folder / "config.json").write_text(json.dumps({**config, "tries": 10}), encoding="utf-8")
+    *_, run_, calls, scenarios = rounds(folder, agent)
+    write_report(folder / "out", scenarios, run_, calls)
+    page = (folder / "out" / "report.html").read_text(encoding="utf-8")
+    assert "<strong>Fails in this setup</strong>" in page and "This setup failed or was unreliable in 2 of 2 tests" in page
+
+
+def test_a_broken_call_stops_the_rounds_and_is_made_again(folder, agent, monkeypatch):
+    real, count = WatchedAgent.open, []
+
+    def sometimes(self, *args):
+        count.append(1)
+        if len(count) == 3:
+            raise RuntimeError("stopped")
+        return real(self, *args)
+    monkeypatch.setattr(WatchedAgent, "open", sometimes)
+    done, text, *_ = rounds(folder, agent)
+    assert not done and text.startswith("NOT COMPLETE: 3 of 6 calls worked, 1 broke.")
+    before = (folder / "out" / "calls.jsonl").read_text(encoding="utf-8").splitlines()
+    done, text, _, calls, _ = rounds(folder, agent)
+    assert done and len(calls.by_key) == 6 and len(count) == 4 + 3
+    after = (folder / "out" / "calls.jsonl").read_text(encoding="utf-8").splitlines()
+    assert after[:3] == [line for line in before if '"our_error"' not in line]      # finished calls were not made again
+    assert len((folder / "out" / "broken.jsonl").read_text(encoding="utf-8").splitlines()) == 1
+
+
+def test_no_new_round_after_the_time_limit(folder, agent):
+    times = iter([0, 0, 1800, 3601, 3601, 3601])
+    done, text, *_ = rounds(folder, agent, hours=1, clock=lambda: next(times))
+    assert not done and text.startswith("NOT COMPLETE: 2 of 6 calls worked, 0 broke.")
+    assert json.loads((folder / "out" / "progress.json").read_text(encoding="utf-8"))["rounds"] == 1
+    assert rounds(folder, agent)[0]
+
+
+def test_the_command_says_not_complete(folder, monkeypatch, capsys):
+    monkeypatch.setattr("sys.argv", ["takkar", "watched", str(folder), "--agent-url", "http://127.0.0.1:9/chat", "--out", str(folder / "out")])
+    with pytest.raises(SystemExit) as stopped:
+        main()
+    assert stopped.value.code == 3 and "NOT COMPLETE" in capsys.readouterr().out
+    assert not (folder / "out" / "report.html").exists()
+
+
+def test_a_yes_to_a_transfer_that_cannot_happen_is_outside_the_score(agent):
+    replies, lines = [("जी।", []), ("Shall I transfer you to a person?", []), ("जी।", [])], ["हाँ जी।", "इंसान चाहिए।", "Yes, please do.", "धन्यवाद।"]
+    assert run(agent, replies, [APART], lines=lines)["outcome"] == "pass"
+    assert run(agent, replies, [{"rule": "offers_person"}], lines=lines)["checks"]["transferred_after_yes"] is False
+
+
+def test_a_broken_call_in_the_last_round_is_not_complete(folder, agent, monkeypatch):
+    real, count = WatchedAgent.open, []
+
+    def last_one_breaks(self, *args):
+        count.append(1)
+        if len(count) == 6:
+            raise RuntimeError("stopped")
+        return real(self, *args)
+    monkeypatch.setattr(WatchedAgent, "open", last_one_breaks)
+    done, text, *_ = rounds(folder, agent)
+    assert not done and text.startswith("NOT COMPLETE: 5 of 6 calls worked, 1 broke.")

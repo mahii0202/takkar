@@ -11,10 +11,13 @@ Their file is loaded as it is. The adapter keeps the greeting, instructions, too
 
 | Field | Meaning |
 |---|---|
-| `file`, `class` | their file, and the agent class in it |
+| `file`, `class` | their file, seen from the config file, and the agent class in it |
 | `sha256` | the code of the exact file we recorded. The adapter stops if the file is different |
 | `given` | what the class receives, as a list |
 | `facts` | the same facts in plain text, so that repeating them does not count as made up |
 | `today` | the date that the agent sees |
 | `model_client` | the package of the model client that their file uses |
 | `saved` | `tool`: the tool that saves, `value`: the argument to keep, `ok`: how its answer starts when it worked |
+| `tries`, `about`, `confirmed` | read by `takkar watched`: tries for each test, what the report says about the setup, and who approved the tests |
+
+Then start the calls: `python -m takkar watched FOLDER --out results/NAME`. FOLDER holds `config.json` and `scenarios/`.

@@ -21,6 +21,7 @@ from .sense import odd_replies
 from .runner import describe_run, selftest, test_agent, with_diagnosis
 from . import trial as trials
 from .stub_caller import StubCaller
+from .watched import run_rounds
 from .speed import Stopwatch, as_table, compare_speed
 
 
@@ -29,7 +30,7 @@ def write_report(folder, scenarios, run, calls, contact="", before=None):
     report = build_report(run, results, scenarios)
     write_json(Path(folder) / "report.json", check(report, "report/1", "new report"))
     print("\n" + as_text(report))
-    if report["access"] == "outside":
+    if report["access"] == "outside" or run["agent"].get("setup"):
         (Path(folder) / "report.html").write_text(as_page(report, run, list(calls), scenarios, contact, before), encoding="utf-8")
         print(f"\nPage to send: {Path(folder) / 'report.html'}")
         by_id = {s["id"]: s for s in scenarios}
@@ -97,6 +98,16 @@ def selftest_command(args):
     print(f"{right} of {total} planted failures named correctly")
     if untested:
         raise SystemExit(f"Nothing failed for: {', '.join(untested)}. These faults were not tested")
+
+
+def watched_command(args):
+    """Test an agent that we run ourselves, behind an adapter. Start it again to continue."""
+    done, text, run, calls, scenarios = run_rounds(args.folder, args.agent_url, args.out, args.hours, lambda line: print(line, flush=True))
+    if done:
+        write_report(args.out, scenarios, run, calls)
+    print("\n" + text)
+    if not done:
+        raise SystemExit(3)
 
 
 def compare_command(args):
@@ -255,6 +266,11 @@ def main():
     run.add_argument("--resume", action="store_true", help="continue a stopped run")
     command("selftest", selftest_command, "test the fault finder with planted faults")
     command("report", report_command, "write the report of a run folder again").add_argument("folder")
+    own = command("watched", watched_command, "test somebody's open-source agent that we run ourselves, behind an adapter")
+    own.add_argument("folder", help="holds config.json and scenarios/")
+    own.add_argument("--agent-url", default="http://127.0.0.1:8090/v1/chat/completions", help="where the adapter answers")
+    own.add_argument("--hours", type=float, default=2, help="start no new round after this many hours")
+    own.add_argument("--out", required=True, help="folder for this run")
     both = command("compare", compare_command, "compare two runs")
     both.add_argument("before")
     both.add_argument("after")

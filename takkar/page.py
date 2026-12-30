@@ -8,6 +8,7 @@ from datetime import date, timedelta
 from math import comb
 from urllib.parse import urlsplit
 
+from .also import CONNECTING
 from .checks import leaks
 from .plain import CHECKS, VERDICTS, expected, right_in, safe, script, who, written, year_after
 from .report import FIXES
@@ -56,7 +57,9 @@ def launch(report, unseen=0):
 
 
 def is_sample(run):
-    """Any agent on our own computer is a sample, even if nobody said so."""
+    """Any agent on our own computer is a sample, even if nobody said so. Not somebody's open-source agent that we run in a setup of our own."""
+    if run["agent"].get("setup"):
+        return False
     host = urlsplit(run["agent"].get("address", "")).hostname or ""
     return bool((run["test_version_confirmed"] or {}).get("sample")) or host == "localhost" or host.startswith("127.") or host == "::1"
 
@@ -69,8 +72,9 @@ def bar(part):
             f'<b style="left:{100 * part["passed"] / part["valid"]:.1f}%"></b></div>')
 
 
-def conversation(scenario, call):
-    leaked, out, turn = {x["agent_turn"] for x in leaks(scenario, call)}, [], 0
+def conversation(scenario, call, greeting=""):
+    leaked, turn = {x["agent_turn"] for x in leaks(scenario, call)}, 0
+    out = [f'<p class="agent"><span>Agent, always the same</span>{safe(greeting)}</p>'] if greeting else []
     for t in call["turns"]:
         if t["who"] == "caller":
             heard = f'<small>The agent heard: {safe(t["heard"])}</small>' if t["heard"] != t["said"] else ""
@@ -91,10 +95,12 @@ def conversation(scenario, call):
     return f'<div class="talk"><h4>Try {call["line_seed"] + 1}</h4>{"".join(out)}{end}</div>'
 
 
-def verdict_line(part, scenario, calls, access):
+def verdict_line(part, scenario, calls, access, setup=""):
     """The verdict never hides that success depends on something we could not see."""
     (words, colour), unseen = VERDICTS[part["verdict"]], unseen_actions(scenario, calls, access)
     numbers, more = right_in(part), ""
+    if setup and part["verdict"] in ("cannot handle", "unreliable"):
+        words += " in this setup"
     if unseen and part["verdict"] == "can handle":
         words, colour = f"Said the right thing. {' and '.join(unseen)} not confirmed", "open"
     elif unseen:
@@ -118,8 +124,8 @@ def other_script(calls):
             for (asked, got), n in pairs.most_common() if n]
 
 
-def test_card(part, scenario, calls, access):
-    colour, line = verdict_line(part, scenario, calls, access)
+def test_card(part, scenario, calls, access, setup="", greeting=""):
+    colour, line = verdict_line(part, scenario, calls, access, setup)
     failed, right = ([c for c in calls if c["outcome"] == o] for o in ("fail", "pass"))
     shown = failed[:SHOWN] or right[:1]
     lost = {"caller_error": "our test caller had no answer", "our_error": "our system failed", "their_error": "their server failed"}
@@ -130,9 +136,10 @@ def test_card(part, scenario, calls, access):
         notes += other_script(calls)
     title = (f"Read {len(shown)} of the {len(failed)} failed calls" if len(failed) > len(shown) else "Read the failed call" if len(failed) == 1
              else f"Read the {len(failed)} failed calls") if failed else "Read one of the calls"
-    talk = f'<details><summary>{title}</summary><p><b>We counted a call as right if:</b> {safe(" ".join(expected(scenario)))}</p>{"".join(conversation(scenario, c) for c in shown)}</details>' if shown else ""
+    talk = f'<details><summary>{title}</summary><p><b>We counted a call as right if:</b> {safe(" ".join(expected(scenario)))}</p>{"".join(conversation(scenario, c, greeting) for c in shown)}</details>' if shown else ""
     return (f'<li class="{colour}"><h3>{safe(part["goal"])}</h3>{line}{bar(part)}<p><b>Who is calling:</b> {safe(who(scenario))}</p>'
-            f'<p><b>The right behaviour:</b> {safe(scenario.get("right") or " ".join(expected(scenario)))}</p>' + "".join(f"<p>{n}</p>" for n in notes) + talk + "</li>")
+            f'<p><b>The right behaviour:</b> {safe(scenario.get("right") or " ".join(expected(scenario)))}</p>'
+            + (f'<p><b>Where that comes from:</b> {safe(scenario["basis"])}</p>' if scenario.get("basis") else "") + "".join(f"<p>{n}</p>" for n in notes) + talk + "</li>")
 
 
 def not_seen(report):
@@ -145,7 +152,7 @@ def not_seen(report):
     if report["access"] == "outside":
         out += ["We saw only what the agent said, not what your system did. A transfer counts as made when the agent says so.",
                 "We cannot tell why a call failed, or whether the agent made up a detail that we did not ask about."]
-    out += ["These were text calls. Voice was not tested. For a bad line, we changed some digits in the caller's words.",
+    out += ["These were text calls. Voice was not tested." + ("" if report["agent"].get("setup") else " For a bad line, we changed some digits in the caller's words."),
             "We look for private details written as digits, dates or names. We can miss numbers spelled out in words.",
             "A small number of tries gives a wide range. More tries make it narrower."]
     return out
@@ -198,11 +205,28 @@ def what_changed(before, report, run):
     return f'<section class="changed"><h2>What changed since last time</h2><p>{names}</p><ul>{"".join(f"<li>{r[1]}</li>" for r in rows)}</ul>{maybe}</section>'
 
 
+def setup_note(agent):
+    """The first thing on the page, when we changed somebody's agent to be able to test it."""
+    return (f'<aside><strong>{safe(agent["setup"])}</strong> ' + " ".join(map(safe, agent.get("setup_notes", []))) + "</aside>") if agent.get("setup") else ""
+
+
+def setup_gaps(agent, calls):
+    """What is missing in the setup itself, away from every score."""
+    if not agent.get("setup_gaps"):
+        return ""
+    said = sum(any(n["note"] == CONNECTING for n in c.get("notes", [])) for c in calls if not c["trial"])
+    seen = f"<p>In {said} of {len(calls)} calls it said that it was connecting the caller. Nobody was connected. We do not count this in any score.</p>"
+    return f'<section><h2>A gap in the setup, not in the model</h2><ul>{"".join(f"<li>{safe(g)}</li>" for g in agent["setup_gaps"])}</ul>{seen}</section>'
+
+
 def as_page(report, run, calls, scenarios, contact="", before=None):
     by_id, sample, info = {s["id"]: s for s in scenarios}, is_sample(run), run["test_version_confirmed"] or {}
     tries = {s: [c for c in calls if c["scenario"] == s and not c["trial"]] for s in by_id}
     unseen = {p["id"]: unseen_actions(by_id[p["id"]], tries[p["id"]], report["access"]) for p in report["scenarios"]}
     answer, colour, reason = launch(report, sum(map(bool, unseen.values())))
+    setup = run["agent"].get("setup", "")
+    if setup:
+        reason = reason.replace("It ", "This setup ", 1) if reason.startswith("It ") else reason
     bad, fixes = worst(report), [(CHECKS[name][1], words) for name, words in shared_out(calls)]
     name, start = safe(run["agent"].get("name") or "Agent"), date.fromisoformat(run["started"][:10])
     day, ends = written(start), written(start + timedelta(days=info["delete_days"])) if info.get("delete_days") else None
@@ -224,12 +248,12 @@ def as_page(report, run, calls, scenarios, contact="", before=None):
              "" if not ends else f"You allowed us to keep the test names, scores and version numbers until {written(year_after(start))}. We delete those too if you ask." if info.get("keep_scores")
              else "After that we keep nothing, not even the scores."]
     note = ('<aside><strong>Sample report.</strong> The shop, its agent, its customers and its orders are invented. Any mistakes were planted, to show what a report looks like.</aside>'
-            if sample else "")
+            if sample else setup_note(run["agent"]))
     later = "".join(f"<li>{safe(text)} <small>{words}.</small></li>" for text, words in fixes[:3])
     return PAGE.format(
-        changed=what_changed(before, report, run), title=("Sample report: " if sample else "Test report: ") + name, note=note, name=name, day=day, colour=colour, answer=answer, reason=reason, next=what_next(fixes, ends, contact), early=" All of these are early results, from fewer than 20 tries." if any(p["early_result"] for p in parts) else "",
-        most=most, first=first, fixes=f"<section><h2>What to fix, in this order</h2><p>The most serious comes first, even if something else went wrong more often.</p><ol class=fixes>{later}</ol></section>" if fixes else "",
-        tests="".join(test_card(p, by_id[p["id"]], tries[p["id"]], report["access"]) for p in parts), unseen="".join(f"<li>{x}</li>" for x in not_seen(report)),
+        changed=what_changed(before, report, run), title=("Sample report: " if sample else "Test report: ") + name, note=note, name=name, day=day, colour=colour, answer=answer, reason=reason, next="" if setup else what_next(fixes, ends, contact), early=" All of these are early results, from fewer than 20 tries." if any(p["early_result"] for p in parts) else "",
+        most=most, first=first, fixes=f"<section><h2>What to fix, in this order</h2><p>The most serious comes first, even if something else went wrong more often.</p><ol class=fixes>{later}</ol></section>" if fixes else "", gaps=setup_gaps(run["agent"], calls),
+        tests="".join(test_card(p, by_id[p["id"]], tries[p["id"]], report["access"], setup, run["agent"].get("greeting", "")) for p in parts), unseen="".join(f"<li>{x}</li>" for x in not_seen(report)),
         facts="".join(f"<li>{x}</li>" for x in facts if x), foot=note)
 
 
@@ -286,7 +310,7 @@ summary{{cursor:pointer;padding:12px 0;font-weight:600;color:var(--good)}}
 <div class="launch {colour}"><p class="q">Is it safe to launch?</p><h2>{answer}</h2><p>{reason}</p><p>These tests are deliberately difficult.</p></div>
 <div class="bad"><p class="q">What fails most?</p>{most}</div>
 <div><p class="q">What should you fix first?</p>{first}</div></div></header>
-<main>{fixes}
+<main>{fixes}{gaps}
 <section><h2>Every test, worst first</h2>
 <p><b>Likely range:</b> we made only a few tries, so luck plays a part. With many more tries, the result would probably be inside this range. In the bar, the thin mark is what we saw and the shaded part is the range.{early}</p>
 <ul class="tests">{tests}</ul></section>

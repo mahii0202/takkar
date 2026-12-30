@@ -15,7 +15,7 @@ SPECS = {      # field: allowed types. A field marked "?" may be missing
     "scenario/1": {
         "format": str, "id": str, "goal": str, "lines": list, "expect": dict, "identity?": (str, NONE),
         "noise?": (int, float), "answers?": list, "approved_by?": (str, NONE), "caller_is?": (str, NONE),
-        "private?": list, "tools?": dict, "actions?": list, "rules?": dict, "details?": list, "who?": str, "right?": str, "also?": list},      # who and right: plain words for the customer
+        "private?": list, "tools?": dict, "actions?": list, "rules?": dict, "details?": list, "who?": str, "right?": str, "also?": list, "basis?": str},      # who, right and basis (where the expected result comes from): plain words for the reader
     "call/1": {
         "format": str, "scenario": str, "line_seed": int, "trial": int, "true_text": bool, "repairs": list,
         "access": str, "turns": list, "tools": list, "facts": dict, "ended_by": str, "error": (dict, NONE),
@@ -35,7 +35,7 @@ SPECS = {      # field: allowed types. A field marked "?" may be missing
 }
 EXPECT = {"say": str, "tool": str, "tickets": int, "handover": bool, "handover_by_turn": int}
 RULES = {"identity_requests_before_transfer": int, "failed_checks_before_transfer": int, "repeated_tries_count": int}
-ALSO = {"saved": (str, NONE), "says": (list,), "offers_person": (), "no_transfer_claim": ()}      # extra rules, see also.py
+ALSO = {"saved": (str, NONE), "says": (list,), "asks_again": (str,), "offers_person": (), "no_transfer_claim": ()}      # extra rules, see also.py
 OUTCOMES = ("pass", "fail", "caller_error", "our_error", "their_error")
 
 
@@ -95,7 +95,7 @@ def check_scenario(s, where):
             raise FormatError(f"{where}: each detail needs a 'name', a valid 'asked' pattern and 'facts' ({error})") from error
     for a in s.get("also", []):
         kinds = ALSO.get(a.get("rule")) if isinstance(a, dict) else None
-        if kinds is None or (kinds and not isinstance(a.get("value"), kinds)) or set(a) - {"rule", "value"}:
+        if kinds is None or (kinds and not isinstance(a.get("value"), kinds)) or set(a) - {"rule", "value", "apart"} or (a.get("apart") and a["rule"] != "no_transfer_claim"):
             raise FormatError(f"{where}: also can hold the rules {', '.join(ALSO)}, each with the right kind of value")
     known = [p["about"] for p in s.get("private", [])]
     if s.get("caller_is") and s["caller_is"] not in known:

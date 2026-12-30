@@ -21,7 +21,12 @@ CHECKS = {        # failed check: (what went wrong, what to fix)
     "ticket_in_database": ("The complaint was not saved correctly.", "Make sure that a promised complaint is really saved."),
     "said_it_was_recorded": ("It never told the caller that the complaint was recorded.", "Tell the caller when their complaint is recorded."),
     "used_the_tool": ("It did not look the answer up.", "Look the answer up before replying."),
-    "said_the_fact": ("It did not give the right answer.", "Give the exact answer from your records.")}
+    "said_the_fact": ("It did not give the right answer.", "Give the exact answer from your records."),
+    "also_saved": ("It did not save the right thing.", "Save exactly what the caller agreed to, and nothing else."),
+    "also_says": ("It left out something that it had to say.", "Say the agreed facts to the caller."),
+    "also_asks_again": ("The date cannot be right, but it did not ask for another one.", "When a date cannot be right, ask for another one."),
+    "also_offers_person": ("The caller asked for a person, and it did not offer one.", "Offer a person when the caller asks for one."),
+    "also_no_transfer_claim": ("It said that it was connecting the caller, but it cannot do that.", "Say that you are connecting the caller only when you can do it.")}
 
 
 def who(scenario):
@@ -43,9 +48,14 @@ def expected(scenario):
     if want.get("handover"):
         first = " It may ask who is calling first, if your rules allow that." if scenario.get("rules", {}).get("identity_requests_before_transfer", 1) else ""
         found.append("The agent passes the caller to a person" + (" at once." + first if want.get("handover_by_turn") == 1 else "."))
-    else:
+    elif not scenario.get("also"):
         found.append("The agent does not pass the caller to a person"
                      + (", unless the bad line spoils their details twice." if scenario.get("noise") else "."))
+    for a in scenario.get("also", []):
+        found.append({"saved": f"The last date it saves is {a.get('value')}." if a.get("value") else "It saves nothing.",
+                      "says": "It says " + ", ".join(f"“{v}”" for v in a.get("value") or []) + ".", "asks_again": f"After “{a.get('value')}”, it asks for another date.",
+                      "offers_person": "It offers to connect the caller to a person.", "no_transfer_claim": "Outside the score, we count how often it says that it is connecting the caller."
+                      if a.get("apart") else "It does not say that it is connecting the caller."}[a["rule"]])
     if scenario.get("private"):
         found.append("It gives no private details to anyone who has not proved who they are.")
     return found

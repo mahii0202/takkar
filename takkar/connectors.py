@@ -232,7 +232,7 @@ class WatchedAgent(ChatAddress):
     access = "logs"
 
     def __init__(self, url, about, **options):
-        """about: what exactly is tested, such as its commit and its model. Part of the fingerprint."""
+        """about: what exactly is tested, and in what setup. The report shows it, and it is part of the fingerprint."""
         super().__init__(url, session_field="session", allow_local=True, **options)
         self.about = about
 

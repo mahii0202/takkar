@@ -154,6 +154,7 @@ def serve(talks, port=0):
             try:
                 seen = talks.turn(asked["session"], asked["messages"][-1]["content"])
             except Exception as error:
+                print(f"{asked['session']}: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
                 return self._send(502, {"error": f"{type(error).__name__}: {error}"})
             said = " ".join(s["text"] for s in seen["spoken"])
             self._send(200, {"session": asked["session"], "takkar": seen, "choices": [{"message": {"role": "assistant", "content": said}}]})
@@ -168,6 +169,7 @@ def main():
     parser.add_argument("--port", type=int, default=8090)
     args = parser.parse_args()
     config = json.loads(Path(args.config).read_text(encoding="utf-8"))
+    config["file"] = Path(args.config).parent / config["file"]
     stay_local()
     module = load_agent(config)
     plugin = importlib.import_module(config["model_client"])      # the same model client that their file uses, with our address

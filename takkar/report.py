@@ -15,6 +15,11 @@ FIXES = [      # most serious first: failed check, what to do
     ("said_it_was_recorded", "Tell the caller when their complaint has been recorded."),
     ("used_the_tool", "Look the answer up before replying."),
     ("said_the_fact", "Say exactly what the records show."),
+    ("also_saved", "Save exactly what the caller agreed to, and nothing else."),
+    ("also_says", "Say the agreed facts to the caller."),
+    ("also_asks_again", "When a date cannot be right, ask for another one."),
+    ("also_offers_person", "Offer a person when the caller asks for one."),
+    ("also_no_transfer_claim", "Say that you are connecting the caller only when you can do it."),
 ]
 
 
