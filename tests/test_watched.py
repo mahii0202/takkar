@@ -313,6 +313,8 @@ def test_a_hand_count_stands_beside_the_automatic_marks_and_changes_none(folder,
     main()
     page = (out / "report.html").read_text(encoding="utf-8")
     assert (out / "report.json").read_text(encoding="utf-8") == before
+    assert "Automatic marks and marks by hand" in page and "<td>1 of 2</td><td>1</td>" in page and "not read" in page
+    assert "marks by hand" not in plain      # nobody read those calls
     assert "Read by hand: right in 1 of 2" in page and "Automatic: " in page and "It said &lt;saved&gt;." in page and "Our limit may be the cause." in page
     assert "<title>DRAFT: " in page and page.index("Do not &lt;share&gt; it.") < page.index("Our limit may be the cause.") and "One call is clear." in page
     assert "Read by hand" not in plain and "Automatic:" not in plain and "DRAFT" not in plain

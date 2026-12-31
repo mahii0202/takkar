@@ -145,6 +145,22 @@ def read_differently(scenario, calls, greeting, by_hand):
     return f'<details><summary>Read the {len(talks)} call{"" if len(talks) == 1 else "s"} that we marked differently by hand</summary>{"".join(talks)}</details>' if talks else ""
 
 
+def side_by_side(parts, by_hand):
+    """Our automatic marks beside the marks of a person who read the calls. Neither replaces the other."""
+    if not by_hand.get("scores"):
+        return ""
+    rows = []
+    for p in parts:
+        right, counted = by_hand["scores"].get(p["id"], (None, None))
+        left, ours = p["tries"] - p["valid"], len(by_hand.get("our_error", {}).get(p["id"], []))
+        apart = sum(name == p["id"] for name, _, _ in by_hand.get("calls", []))
+        rows.append(f"<tr><td>{safe(p['goal'])}</td><td>{p['passed']} of {p['valid']}{f'<br><small>{left} not counted</small>' if left else ''}</td>"
+                    f"<td>{f'{right} of {counted}' if counted else 'not read'}{f'<br><small>{ours} not counted</small>' if ours else ''}</td><td>{apart or '–'}</td></tr>")
+    return ('<section><h2>Automatic marks and marks by hand</h2><p>How many calls were right. Our checks made the first marks. Then we read every call and marked it ourselves. '
+            'Each test below shows the calls that we marked differently, with the reason.</p><table class="marks"><thead><tr><th>Test</th><th>Automatic</th><th>By hand</th><th>Marked differently</th></tr></thead>'
+            f'<tbody>{"".join(rows)}</tbody></table></section>')
+
+
 def test_card(part, scenario, calls, access, setup="", greeting="", by_hand={}):
     colour, line = verdict_line(part, scenario, calls, access, setup)
     if hand := score_by_hand(part["id"], by_hand):
@@ -299,7 +315,7 @@ def as_page(report, run, calls, scenarios, contact="", before=None, noticed=(), 
     later = "".join(f"<li>{safe(text)} <small>{words}.</small></li>" for text, words in fixes[:3])
     return PAGE.format(
         changed=what_changed(before, report, run), title=("DRAFT: " if by_hand.get("draft") else "") + ("Sample report: " if sample else "Test report: ") + name, note=note, name=name, day=day, colour=colour, answer=answer, reason=reason, next="" if setup else what_next(fixes, ends, contact), early=" All of these are early results, from fewer than 20 tries." if any(p["early_result"] for p in parts) else "",
-        most=most, first=first, fixes=f"<section><h2>What to fix, in this order</h2><p>The most serious comes first, even if something else went wrong more often.</p><ol class=fixes>{later}</ol></section>" if fixes else "", gaps=setup_gaps(run["agent"], calls) + noticed_section(noticed),
+        most=most, first=first, fixes=f"<section><h2>What to fix, in this order</h2><p>The most serious comes first, even if something else went wrong more often.</p><ol class=fixes>{later}</ol></section>" if fixes else "", marks=side_by_side(parts, by_hand), gaps=setup_gaps(run["agent"], calls) + noticed_section(noticed),
         tests="".join(test_card(p, by_id[p["id"]], tries[p["id"]], report["access"], setup, run["agent"].get("greeting", ""), by_hand) for p in parts), unseen="".join(f"<li>{x}</li>" for x in not_seen(report)),
         facts="".join(f"<li>{x}</li>" for x in facts if x), foot=note)
 
@@ -325,6 +341,8 @@ PAGE = """<!DOCTYPE html>
 *{{box-sizing:border-box;min-width:0}}
 body{{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Segoe UI",Roboto,"Noto Sans","Noto Sans Devanagari",system-ui,sans-serif;overflow-wrap:anywhere}}
 .hand{{font-weight:600}}
+.marks{{width:100%;border-collapse:collapse}}
+.marks th,.marks td{{text-align:left;vertical-align:top;padding:.45rem .5rem .45rem 0;border-bottom:1px solid #8885}}
 .caution{{border-top:1px solid #1c1a10}}
 aside{{background:#ffd84d;color:#1c1a10;padding:10px max(16px,3vw,calc(50vw - 520px + 3vw));font-size:15px;line-height:1.4}}
 header,main>section,.changed{{max-width:1040px;margin:0 auto;padding:22px max(16px,3vw)}}
@@ -359,7 +377,7 @@ summary{{cursor:pointer;padding:12px 0;font-weight:600;color:var(--good)}}
 <div class="launch {colour}"><p class="q">Is it safe to launch?</p><h2>{answer}</h2><p>{reason}</p><p>These tests are deliberately difficult.</p></div>
 <div class="bad"><p class="q">What fails most?</p>{most}</div>
 <div><p class="q">What should you fix first?</p>{first}</div></div></header>
-<main>{fixes}{gaps}
+<main>{fixes}{marks}{gaps}
 <section><h2>Every test, worst first</h2>
 <p><b>Likely range:</b> we made only a few tries, so luck plays a part. With many more tries, the result would probably be inside this range. In the bar, the thin mark is what we saw and the shaded part is the range.{early}</p>
 <ul class="tests">{tests}</ul></section>
