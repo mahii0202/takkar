@@ -705,6 +705,8 @@ same problem in 6 of its 9 failed calls, and it was missed then. The recorded ma
 - **Settings are read from the replies, from 31 December 2026:** both the language and the caller notebook check in what the models really write that they think, or do not, as planned. If not, the run stops, and `STATUS.txt` says NOT USABLE.
 - **The next run, not started:** `kaggle/caller_check.ipynb`, eight new situations (`callers/third`), new seeds, 38 kinds of call, 8 times each. The limit is the same: at most 8 of 304
   calls lost to our caller, counting also the ones that only a reader notices.
+- **Decided before the run:** its situations and seeds (200 to 207) were not used in the check of version 2. If version 3 fails, we stop tuning the AI caller, and the scripted caller stays
+  the main one.
 
 ### Ideas for new checks, for after the labels are in
 
