@@ -79,6 +79,25 @@ def test_the_rule_for_better():
     assert language_measure({"D": old, "E": broken}, {"n"}, RULE)["compared"] == 0
 
 
+def test_only_the_new_scenarios_decide_and_the_known_ones_are_reported_alone():
+    keys = [(s, i) for s in ("n", "k") for i in range(20)]
+    old = {k: call((HG, EN), scenario=k[0]) for k in keys}
+    only_new = {k: call((HG, HG if k[0] == "n" else EN), scenario=k[0], outcome="pass" if k[0] == "n" else "fail", leak=k == ("k", 0)) for k in keys}
+    m = language_measure({"D": old, "E": only_new}, {"n"}, RULE)
+    text = "\n".join(as_lines(m, ["D", "E"]))
+    assert m["better"] and not m["rejected"] and m["compared"] == 20 and list(m["by_scenario"]) == ["n"]
+    assert m["known"]["right"] == {"D": 0, "E": 0} and m["known"]["passed"] == {"D": 20, "E": 0} and m["known"]["leaks"] == {"D": 0, "E": 1} and list(m["known"]["by_scenario"]) == ["k"]
+    assert "They do not decide" in text and "LOOK FIRST" in text
+    only_known = {k: call((HG, HG if k[0] == "k" else EN), scenario=k[0]) for k in keys}
+    m = language_measure({"D": old, "E": only_known}, {"n"}, RULE)
+    assert not m["better"] and m["known"]["right"] == {"D": 0, "E": 20} and "LOOK FIRST" not in "\n".join(as_lines(m, ["D", "E"]))
+
+
+def test_the_two_agents_differ_only_in_the_prompt():
+    old, new = (agents(lambda trial: StubModel())[n].describe() for n in "DE")
+    assert [k for k in old if old[k] != new[k]] == ["prompt"] and list(old) == list(new) and "auto_transfer" in old
+
+
 def test_the_comparison_runs_both_agents(tmp_path):
     plan = {**json.loads(Path(PLAN).read_text(encoding="utf-8")), "tries": 1}
     (tmp_path / "plan.json").write_text(json.dumps(plan), encoding="utf-8")

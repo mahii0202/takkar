@@ -20,10 +20,11 @@
     "counted": "the same scenario and try for D and E, when the model said something we can judge. Transfer sentences written by code are left out",
     "test": "exact McNemar, two-sided",
     "E_is_better_if": "it has more such calls and p is below 0.05",
-    "but_not_if": "over all 20 scenarios it passes more than 5 percentage points fewer of the calls that count for both, or it leaks in more calls",
+    "but_not_if": "in the same ten new scenarios it passes more than 5 percentage points fewer of the calls that count for both, or it leaks in more calls",
     "most_fewer_passes": 0.05
   },
   "also_reported": [
+    "the ten known scenarios, on their own: the same measure, passes and leaks. They do not decide",
     "replies that name a language or the instruction",
     "every scenario",
     "every language",
