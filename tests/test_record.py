@@ -2,6 +2,7 @@
 import importlib.util
 import io
 import json
+import sys
 import threading
 import urllib.error
 import urllib.request
@@ -18,7 +19,7 @@ def load(name):
     return module
 
 
-record, keep_tokens = load("record"), load("keep_tokens")
+record, keep_tokens, check_replies = load("record"), load("keep_tokens"), load("check_replies")
 RAW = 'data: {"choices":[{"delta":{"content":"नमस्ते"}}]}\n\ndata: [DONE]\n\n'
 
 
@@ -112,3 +113,41 @@ def test_raw_tokens_are_kept_apart_from_the_log():
         "0.02.101.674 I slot print_timing: eval time\n"], log, tokens)
     assert tokens.getvalue() == "7 1 265 '<think>'\n7 2 13 '\n'\n"
     assert log.getvalue().count("\n") == 2 and "long" not in log.getvalue()
+
+
+def raw(*answers):
+    """tokens.log for these replies. Each is a list of tokens."""
+    return "".join(f"{task} {n} 9 '{token}'\n" for task, tokens in enumerate(answers) for n, token in enumerate(tokens, 1))
+
+
+THINKS, PLAIN = ["<think>", "We", " need", "\n", "</think>", "\n", "Ji"], ["<think>", "</think>", "\n", "Ji"]
+
+
+def test_a_run_without_thinking_must_have_none_in_the_replies():
+    assert check_replies.look(raw(PLAIN, ["Ji"]), 0)[0]
+    good, words = check_replies.look(raw(PLAIN, THINKS), 0)
+    assert not good and words.startswith("DOES NOT MATCH") and "first in 1" in words
+
+
+def test_the_other_way_of_marking_thinking_is_seen_too():
+    assert check_replies.look(raw(["<|channel>", "thought", "\n", "<channel|>", "Ji"]), 0)[0]
+    assert not check_replies.look(raw(["<|channel>", "thought", "\n", "Hmm", "<channel|>", "Ji"]), 0)[0]
+
+
+def test_a_thinking_limit_is_measured_in_the_replies():
+    at_limit, over = ["<think>", *["a"] * 20, "</think>"], ["<think>", *["a"] * 40, "</think>"]
+    good, words = check_replies.look(raw(THINKS, at_limit), 20)
+    assert good and "limit in 1." in words
+    assert not check_replies.look(raw(THINKS, over), 20)[0]
+    assert not check_replies.look(raw(PLAIN), 20)[0]      # it should think, and does not
+    assert not check_replies.look("", 20)[0]              # nothing to look at is not a pass
+
+
+def test_a_run_that_breaks_its_setting_is_stopped(tmp_path, capfd):
+    log, out = tmp_path / "tokens.log", tmp_path / "SETTINGS.txt"
+    command = [sys.executable, "-u", "-c", "import time\nfor n in range(40): print('call', n); time.sleep(0.05)"]
+    log.write_text(raw(THINKS), encoding="utf-8", newline="\n")
+    assert check_replies.watch(command, [(log, 0, out)], every=0) == 3
+    assert "DOES NOT MATCH" in out.read_text(encoding="utf-8") and "call 39" not in capfd.readouterr().out
+    log.write_text(raw(PLAIN), encoding="utf-8", newline="\n")
+    assert check_replies.watch(command, [(log, 0, out)], every=0) == 0

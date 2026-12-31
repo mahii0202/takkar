@@ -702,6 +702,7 @@ same problem in 6 of its 9 failed calls, and it was missed then. The recorded ma
 - **Also:** a call in which the caller asked in other words, and got its answer, is no longer lost. "Last 4 digits" is no longer reported as a wrong number.
 - **Tried on the saved lines of both earlier runs (1,626 sent, 149 refused):** 56 refused lines are now accepted, and 47 sent lines are now refused. The rules were written from these
   lines, so this says nothing about new calls. How the model reacts to the new advice is not known yet.
+- **Settings are read from the replies, from 31 December 2026:** both the language and the caller notebook check in what the models really write that they think, or do not, as planned. If not, the run stops, and `STATUS.txt` says NOT USABLE.
 - **The next run, not started:** `kaggle/caller_check.ipynb`, eight new situations (`callers/third`), new seeds, 38 kinds of call, 8 times each. The limit is the same: at most 8 of 304
   calls lost to our caller, counting also the ones that only a reader notices.
 
