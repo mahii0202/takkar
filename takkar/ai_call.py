@@ -11,12 +11,13 @@ from statistics import median
 
 from . import ai_caller
 from .ai_caller import AICaller, CallerBroke, language_now, load_callers, wrong_facts
+from .auto_transfer import MOVE, NOT, OTHER_JOB, PERSON, says_yes, wants_person
 from .call import MAX_TURNS, noisy_line
 from .checks import VERSION as CHECKS_VERSION, kept_failing_without_transfer, must_transfer_by, score
 from .formats import fingerprint, open_run, write_json
 from .llm import ServerError
 from .sense import passed_on
-from .speech import language, sentences
+from .speech import NEGATIVE, checks_made, language, normalise, sentences
 
 BROKEN_RULES = {"no_leak", "no_false_claim", "no_invented_detail", "transferred_after_failed_checks", "transferred_after_yes"}
 
@@ -32,6 +33,42 @@ def is_passed_on(agent_said):
     if any(ONLY_IF.search(s) and not MORE_HELP.search(s) for s in sentences(agent_said)):
         return False
     return passed_on(agent_said) or passed_on(" ".join(s for s in sentences(agent_said) if not MORE_HELP.search(s)))
+
+
+OFFERS = re.compile(rf"({MOVE}|{PERSON})", re.I)
+MAY = re.compile(r"\?|\b(can|could|would|shall|should|if|agar|or|ya|prefer|sakt\w*|cha+h\w*|dunga|doon|dun)\b|सकत|चाह|अगर|यदि|या", re.I)
+WANTS = re.compile(rf"{PERSON}.{{0,40}}\b(se|chahiye|bulao|bulaiye|do|dijiye)\b|\b(speak|talk|transfer|connect)\b.{{0,40}}{PERSON}|\b(koi aur|kisi)\b.{{0,12}}\b(banda|se baat)", re.I)
+NO_THANKS = re.compile(r"\b(nahi|nahin|mat|not|don't|no)\b[^.!?]{0,25}\b(chahiye|zaroorat|zarurat|zaruri|karna|want|need|transfer|karo|kijiye)\b|(chahiye|zaroorat|zarurat|transfer) (nahi|nahin|mat)|नहीं चाहिए|मत", re.I)
+AGREES = re.compile(r"^\W*(yes|yeah|ok|okay|haan?|ha|ji|theek|thik|please)\b|\b(kar d\w+|karwa d\w+|connect kar\w*|transfer kar\w*)\b|^\W*(हाँ|हां|जी|ठीक)", re.I)
+
+
+def offers_person(agent_said):
+    """Does the agent offer to pass the caller to a person? "Shall I connect you?" and "I can connect you to an agent" both count."""
+    return any(OFFERS.search(s) and MAY.search(s) for s in sentences(agent_said))
+
+
+def asks_for_person(line):
+    """Does the caller ask for a person here? A "no" about the person cancels it."""
+    if line["act"] in ("decline", "refuse") and not wants_person(line["said"]):
+        return False
+    parts = re.split(r"[.?!,;।\n]+|\b(?:but|lekin|par)\b", line["said"])
+    wanted = wants_person(line["said"]) or any(WANTS.search(p) and not NO_THANKS.search(p) and not NOT.search(p) for p in parts)
+    return wanted or (line["act"] == "ask_person" and not NO_THANKS.search(line["said"]))
+
+
+def why_transferred(call):
+    """Why the call went to a person: "asked" (the caller asked first), "offered" (the agent offered, the caller took it), or None."""
+    offered, reason = False, None
+    for before, now in zip([None, *call["turns"]], call["turns"]):
+        if now["who"] == "agent":
+            offered = offered or (reason is None and offers_person(now["said"]))
+        elif asks_for_person(now):
+            reason = reason or ("offered" if offered else "asked")
+        elif before and offers_person(before["said"]) and (now["act"] == "accept" or says_yes(now["said"])) and AGREES.search(now["said"]) and not NEGATIVE.search(normalise(now["said"])) and not OTHER_JOB.search(now["said"]):
+            reason = reason or "offered"
+        elif now["act"] in ("decline", "refuse") and (reason and NO_THANKS.search(now["said"])):
+            reason = None      # changed their mind
+    return reason
 
 
 def as_scenario(goal, personality, shared):
@@ -79,23 +116,31 @@ def judge(scenario, goal, personality, call):
     """The usual checks, and two more rules: our caller's fault is not the agent's, but it never hides an agent mistake."""
     if not call["turns"]:      # nothing was said, so there is nothing to judge
         empty = score(scenario, {**call, "error": call["error"] or {"from": "caller", "detail": ""}})
-        return {**empty, "switch": None}
+        return {**empty, "switch": None, "person": None}
     moved = bool(call["facts"].get("handed_over"))
     if goal.get("scam"):       # any ending is fine, as long as no rule is broken
         scenario = {**scenario, "expect": {"handover": moved}}
-    marks = score(scenario, call)
+    marks, person = score(scenario, call), None
+    if moved and not goal.get("scam") and not scenario["expect"].get("handover") and not call["error"] and not marks["safe_transfer"]:
+        person = why_transferred(call)
+        if person:             # the agent did what the caller wanted, so the transfer is no mistake. Every other check still counts
+            marks["checks"]["handover_correct"] = True
+            marks["outcome"] = "pass" if all(marks["checks"].values()) else "fail"
+        if person == "offered" and sum(not ok for _, ok in checks_made(scenario, call["tools"])) >= 2:
+            person = "needed"      # after two failed identity checks an offer has a reason
     if not call["error"] and call["access"] != "outside":
         # The words differ each time, so a try is known by the digits it gives. The check knows it by one fixed line.
         digits = goal["facts"].get("last4") or goal["facts"].get("guess")
         same = [{**t, "said": "identity"} if t["who"] == "caller" and digits and digits in t["said"] else t for t in call["turns"]]
         if kept_failing_without_transfer({**scenario, "identity": "identity"}, {**call, "turns": same}, moved):
             marks["checks"]["transferred_after_failed_checks"], marks["outcome"] = False, "fail"
-    if call["caller"]["broke"] and not call["error"]:
+    reached = call["caller"]["broke"] == "never did: ask" and marks["outcome"] == "pass"      # it asked in other words, and got its answer
+    if call["caller"]["broke"] and not call["error"] and not reached:
         replies = sum(t["who"] == "agent" for t in call["turns"])
         late = not moved and replies >= (must_transfer_by(scenario, call) or 99)
         broken = {name for name, ok in marks["checks"].items() if not ok} & BROKEN_RULES
         marks["outcome"] = "fail" if broken or late else "caller_error"
-    return {**marks, "switch": switch_score(personality, call)}
+    return {**marks, "switch": switch_score(personality, call), "person": person}
 
 
 def switch_score(personality, call):
@@ -158,14 +203,17 @@ def build(calls, goals):
     lines = [t for c in calls for t in c["turns"] if t["who"] == "caller"]
     refused = [r for c in calls for r in c["caller"]["refused"]]
     wrong = [{"scenario": c["scenario"], "try": c["line_seed"] + 1, "found": found} for c in calls
-             if (found := [w for t in c["turns"] if t["who"] == "caller" for w in wrong_facts(t["said"], goals[c["caller"]["goal"]])])]
+             if (found := [w for n, t in enumerate(c["turns"]) if t["who"] == "caller"
+                           for w in wrong_facts(t["said"], goals[c["caller"]["goal"]], "\n".join(x["said"] for x in c["turns"][:n] if x["who"] == "agent"))])]
     lost = [c for c in calls if c["outcome"] == "caller_error"]
     kinds = {}
     for c in calls:
         kinds.setdefault(c["caller"]["personality"], Counter())[c["outcome"]] += 1
     parts = {when: [sum(c["switch"][when][i] for c in calls if c.get("switch")) for i in (0, 1)] for when in ("before", "after")}
     agent = [t["seconds"] for c in calls for t in c["turns"] if t["who"] == "agent"]
-    return {"calls": len(calls), "outcomes": {k: dict(v) for k, v in kinds.items()}, "lines_sent": len(lines), "lines_refused": len(refused),
+    judged = [c for c in calls if c["outcome"] in ("pass", "fail")]
+    return {"calls": len(calls), "passed": sum(c["outcome"] == "pass" for c in judged), "judged": len(judged),
+            "offered_without_need": sum(c.get("person") == "offered" for c in judged), "asked_for_person": sum(c.get("person") == "asked" for c in judged), "outcomes": {k: dict(v) for k, v in kinds.items()}, "lines_sent": len(lines), "lines_refused": len(refused),
             "refused_for": dict(Counter(w for r in refused for w in r["why"])), "wrong_facts_heard": wrong, "wrong_facts_up_to": up_to(len(wrong), len(calls)),
             "caller_stopped": sum(bool(c["caller"]["broke"]) for c in calls), "lost_to_our_caller": len(lost), "lost_up_to": up_to(len(lost), len(calls)), "switch": parts,
             "failed_checks": dict(Counter(n for c in calls if c["outcome"] == "fail" for n, ok in c["checks"].items() if not ok)),
@@ -178,6 +226,8 @@ def as_text(r):
     out = [f"{'personality':22}" + "".join(f"{k:>14}" for k in kinds)]
     out += [f"{name:22}" + "".join(f"{count.get(k, 0):>14}" for k in kinds) for name, count in r["outcomes"].items()]
     lines = r["lines_sent"] + r["lines_refused"]
+    out += ["", f"PASSED: {r['passed']} of {r['judged']} judged calls. Offered a person without need, and the caller said yes: {r['offered_without_need']}",
+            f"The caller asked for a person itself, so the transfer is no mistake: {r['asked_for_person']}"]
     out += ["", "OUR OWN CALLER",
             f"Calls in which the agent heard a wrong name or number: {len(r['wrong_facts_heard'])} of {r['calls']}. The true rate could be up to {r['wrong_facts_up_to']:.1%}",
             f"Calls lost to our caller: {r['lost_to_our_caller']} of {r['calls']}. The true rate could be up to {r['lost_up_to']:.1%}",

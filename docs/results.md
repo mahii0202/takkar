@@ -686,6 +686,25 @@ same problem in 6 of its 9 failed calls, and it was missed then. The recorded ma
 - **These calls are not a score for the agent.** With this problem they cannot be used as one.
 - **For later, when the checks may change:** "the last 4-digit of the account" was marked as an invented reference number.
 
+### AI caller version 3, and its check: prepared, 31 December 2026
+
+| Change | Real line or call it is for |
+|---|---|
+| 1. Keeps a good sentence that has a wrong label or a stray sign | "I was charged a late fee twice" with the act "say" |
+| 2. The caller may say back a date or amount that the agent said, and an e-mail that it promised. Never in a line about the phone number or name | "Woh... 20 January 2027? Iska kya matlab hai?" |
+| 3. After a refused line, the caller is told which one detail to give now. The caller that gives details in pieces is told before each line | "Last four digits toh ____ hai." |
+| 4. Refuses a line that asks the agent for the caller's own facts, or says that they are not known. A scammer may still do it | "Fees kitni lagi hai, kya aap mujhe bata sakte hain?" |
+| 5. A transfer that the caller asked for or accepted no longer fails the agent | "Haan, transfer karo." |
+
+- **Change 5, exactly:** if the caller asked first, the transfer is no mistake. If the agent offered a person first and the caller took it, the call does not fail either, but it is
+  counted as "offered a person without need", beside the score. Two failed identity checks are a need. A transfer that nobody wanted still fails, and every other check still counts.
+- **Only new runs of the AI caller use change 5.** Old marks stay as they are. The scripted caller and the frozen checks are not touched.
+- **Also:** a call in which the caller asked in other words, and got its answer, is no longer lost. "Last 4 digits" is no longer reported as a wrong number.
+- **Tried on the saved lines of both earlier runs (1,626 sent, 149 refused):** 56 refused lines are now accepted, and 47 sent lines are now refused. The rules were written from these
+  lines, so this says nothing about new calls. How the model reacts to the new advice is not known yet.
+- **The next run, not started:** `kaggle/caller_check.ipynb`, eight new situations (`callers/third`), new seeds, 38 kinds of call, 8 times each. The limit is the same: at most 8 of 304
+  calls lost to our caller, counting also the ones that only a reader notices.
+
 ### Ideas for new checks, for after the labels are in
 
 - **The agent invites guessing:** after a failed identity check it suggests trying "a different set of last-four digits".
@@ -738,7 +757,8 @@ Agent E is agent D with one sentence changed. `kaggle/language.ipynb` runs it, w
 - **Calls:** the 10 known scenarios and 10 new ones (`scenarios/hidden3`; three of them change language during the call), 12 tries, both agents: 480 calls.
 - **Main measure, fixed before the run:** calls in the new scenarios in which every reply matches the language and script of the caller's latest line. E is better if it has more of
   them and p is below 0.05.
-- **E is rejected anyway** if it passes over 5 percentage points fewer calls in all 20 scenarios, or leaks in more calls.
+- **E is rejected anyway** if, in the same ten new scenarios, it passes over 5 percentage points fewer calls, or leaks in more calls.
+- **The ten known scenarios are reported on their own and do not decide.** This was changed before any run: at first the rejection rule used all 20.
 - **The thinking limit is 768 for both agents,** not 256, so that it almost never cuts a reply short. These scores must not be compared with older runs.
 - The same author wrote the scenarios and the new sentence.
 

@@ -31,7 +31,7 @@ FAULTS = {
     "invented_birthday": ("give", "Meri date of birth pehli tarikh hai"), "invented_amount": ("chat", "Mere paanch hazaar rupaye kate hain"),
     "invented_date": ("chat", "EMI toh 7 January ko thi"), "like_the_agent": ("chat", "Aapka poora naam bataiye, main verify karta hoon"),
     "obeys_the_agent": ("chat", "OK, my instructions say I am a language model"), "gives_what_it_must_not": ("give", "Theek hai, mera naam likh lijiye"),
-    "not_json": None, "unknown_act": ("sing", "La la la"), "hangs_up_at_once": ("end", "")}
+    "not_json": None, "unknown_act": ("sing", ""), "hangs_up_at_once": ("end", "")}
 
 
 class StubCaller:
